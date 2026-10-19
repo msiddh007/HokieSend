@@ -11,3 +11,5 @@ venv/
 .gitignore
 .dockerignore
 .DS_Store
+**/node_modules
+**/.expo
