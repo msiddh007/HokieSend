@@ -1,0 +1,15 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.base
+    container_name: backend
+    restart: always
+    command: uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/hokiesend_backend
+    environment:
+      # Use host.docker.internal so the container can talk to Postgres on your host machine
+      - DATABASE_URL=${DATABASE_URL}
