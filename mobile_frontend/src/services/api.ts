@@ -12,11 +12,15 @@ function resolveApiBaseUrl(): string {
     return process.env.EXPO_PUBLIC_API_URL.replace(/\/$/, '');
   }
 
-  // On physical devices or Expo Go, extract the dev machine's LAN IP from Expo Constants
+  // On physical devices or Expo Go, extract the dev machine's host from Expo Constants
   const hostUri = Constants.expoConfig?.hostUri;
   if (hostUri && Platform.OS !== 'web') {
     const host = hostUri.split(':')[0];
     if (host) {
+      // When using `expo start --tunnel`, route API calls through the same tunnel (proxied by metro.config.js to :8000)
+      if (host.endsWith('.exp.direct') || host.includes('ngrok')) {
+        return `http://${hostUri}`;
+      }
       return `http://${host}:8000`;
     }
   }
