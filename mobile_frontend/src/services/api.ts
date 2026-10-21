@@ -1,7 +1,14 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-import type { AuthResponse, User } from '@/types';
+import type {
+  ActiveRoutesResponse,
+  AuthResponse,
+  ClimbRoute,
+  CreateRoutePayload,
+  CreateSendPayload,
+  User,
+} from '@/types';
 
 /**
  * Resolves the FastAPI backend URL across Expo Go, simulators, emulators, and web.
@@ -325,6 +332,34 @@ export const api = {
 
     async getCurrentUser(): Promise<User> {
       return request<User>('/users/me');
+    },
+  },
+
+  routes: {
+    async getActive(): Promise<ActiveRoutesResponse> {
+      return request<ActiveRoutesResponse>('/routes/active');
+    },
+
+    async create(
+      payload: CreateRoutePayload
+    ): Promise<{ message: string; route?: ClimbRoute }> {
+      return request<{ message: string; route?: ClimbRoute }>('/routes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+  
+  sends: {
+    async create(
+      payload: CreateSendPayload
+    ): Promise<{ message: string; send?: unknown }> {
+      return request<{ message: string; send?: unknown }>('/sends', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
     },
   },
 };

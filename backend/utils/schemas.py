@@ -1,3 +1,4 @@
+from typing import Optional
 from pydantic import BaseModel, EmailStr
 
 # user class that takes a name, email, and password from the frontend,
@@ -16,10 +17,13 @@ class UserLogin(BaseModel):
 class TokenRefresh(BaseModel):
     refresh_token: str
 
-# route class that takes in the difficulty and color from the frontend
+# route class that takes in the difficulty, color, and optional 3D wall coordinates from the frontend
 class RouteCreate(BaseModel):
     difficulty: str
     color: str
+    wall_x: Optional[float] = None
+    wall_y: Optional[float] = None
+    wall_section: Optional[str] = None
 
 # send class that takes in the attempts and v_scale_rating.
 class SendCreate(BaseModel):

@@ -30,7 +30,7 @@ frontend-install:
 
 .PHONY: frontend-dev
 frontend-dev:
-	cd mobile_frontend && npx expo start --tunnel
+	cd mobile_frontend && npx expo start
 
 # Save current database (schema + data) from the Docker volume into db/init/schema_dump.sql for Git
 .PHONY: db-save

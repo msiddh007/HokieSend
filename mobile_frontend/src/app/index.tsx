@@ -13,10 +13,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { DashboardView } from '@/components/dashboard-view';
 import { BrandColors, Colors, Fonts } from '@/constants/theme';
 import {
   api,
-  API_BASE_URL,
   clearAuthSession,
   loadStoredSession,
   saveAuthSession,
@@ -130,6 +130,10 @@ export default function AuthScreen() {
     setError(null);
   };
 
+  if (user) {
+    return <DashboardView user={user} onLogout={handleLogout} />;
+  }
+
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       {/* Top Virginia Tech two-tone structural bar */}
@@ -173,69 +177,15 @@ export default function AuthScreen() {
                 </Text>
               </View>
 
-              {user ? (
-                /* Signed-In Confirmation Card */
-                <View
-                  style={[
-                    styles.card,
-                    {
-                      backgroundColor: palette.surface,
-                      borderColor: palette.border,
-                    },
-                  ]}>
-                  <View style={styles.sessionHeader}>
-                    <View style={styles.statusBadge}>
-                      <View style={styles.statusDot} />
-                      <Text style={styles.statusBadgeText}>SIGNED IN</Text>
-                    </View>
-                    <Text style={[styles.rolePill, { color: BrandColors.orange }]}>
-                      {user.role.toUpperCase()}
-                    </Text>
-                  </View>
-
-                  <Text style={[styles.welcomeName, { color: palette.text }]}>{user.name}</Text>
-                  <Text style={[styles.welcomeEmail, { color: palette.textSecondary }]}>
-                    {user.email}
-                  </Text>
-
-                  <View
-                    style={[
-                      styles.divider,
-                      {
-                        backgroundColor: palette.border,
-                      },
-                    ]}
-                  />
-
-                  <Text style={[styles.sessionHint, { color: palette.textSecondary }]}>
-                    Connected to HokieSend as climber #{user.user_id}. Your session token is active
-                    and ready for logging sends.
-                  </Text>
-
-                  <Pressable
-                    onPress={handleLogout}
-                    style={({ pressed }) => [
-                      styles.secondaryButton,
-                      {
-                        borderColor: palette.border,
-                        backgroundColor: pressed ? palette.backgroundElement : 'transparent',
-                      },
-                    ]}>
-                    <Text style={[styles.secondaryButtonText, { color: palette.text }]}>
-                      Sign Out
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : (
-                /* Sign In / Register Card */
-                <View
-                  style={[
-                    styles.card,
-                    {
-                      backgroundColor: palette.surface,
-                      borderColor: palette.border,
-                    },
-                  ]}>
+              {/* Sign In / Register Card */}
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                  },
+                ]}>
                   {/* Mode Switcher */}
                   <View
                     style={[
@@ -466,9 +416,8 @@ export default function AuthScreen() {
                     </Pressable>
                   </View>
                 </View>
-              )}
-            </View>
-          </ScrollView>
+              </View>
+            </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
     </View>

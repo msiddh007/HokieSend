@@ -30,7 +30,10 @@ CREATE TABLE public.routes (
     created_date date DEFAULT CURRENT_DATE,
     is_active boolean DEFAULT true,
     difficulty text NOT NULL,
-    color text NOT NULL
+    color text NOT NULL,
+    wall_x real,
+    wall_y real,
+    wall_section text
 );
 
 

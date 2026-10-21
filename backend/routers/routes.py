@@ -11,7 +11,7 @@ router = APIRouter(prefix="/routes", tags=["Routes"])
 @router.get("/active")
 def read_active_routes(db: Session = Depends(get_db)):
     result = db.execute(
-        text("SELECT * FROM routes WHERE is_active = TRUE")
+        text("SELECT * FROM routes WHERE is_active = TRUE ORDER BY COALESCE(wall_x, 0.5) ASC, route_id ASC")
     )
 
     routes = [dict(row._mapping) for row in result]
@@ -31,15 +31,29 @@ def insert_route(
     # try to insert a new route into the database
     try:  
         # query used to insert into the database
-        query = text("INSERT INTO routes (difficulty, color) VALUES (:difficulty, :color)")
+        query = text(
+            "INSERT INTO routes (difficulty, color, wall_x, wall_y, wall_section) "
+            "VALUES (:difficulty, :color, :wall_x, :wall_y, :wall_section) "
+            "RETURNING *"
+        )
 
         result = db.execute(
-            query, {"difficulty": route.difficulty, "color": route.color}
-        )
+            query,
+            {
+                "difficulty": route.difficulty,
+                "color": route.color,
+                "wall_x": route.wall_x,
+                "wall_y": route.wall_y,
+                "wall_section": route.wall_section,
+            },
+        ).fetchone()
         db.commit()
 
-        return{
-            "message": "Route added successfully!"
+        inserted_route = dict(result._mapping) if result else None
+
+        return {
+            "message": "Route added successfully!",
+            "route": inserted_route,
         }
 
     except HTTPException:
