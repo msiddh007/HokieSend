@@ -1,5 +1,6 @@
-from typing import Optional
-from pydantic import BaseModel, EmailStr
+from typing import Literal, Optional
+from uuid import UUID
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 # user class that takes a name, email, and password from the frontend,
 # ensuring it meets the correct format.
@@ -30,3 +31,31 @@ class SendCreate(BaseModel):
     attempts: int
     v_scale_rating: int
     route_id: int
+
+# toggles whether the current user's account is private (follows need approval)
+class PrivacyUpdate(BaseModel):
+    is_private: bool
+
+# opens (or reuses) a 1-on-1 conversation with another user
+class ConversationCreate(BaseModel):
+    user_id: UUID
+
+# a single direct message; surrounding whitespace is stripped before length is checked
+class MessageCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    body: str = Field(min_length=1, max_length=2000)
+
+# a post about a climb. Public posts go to the climb's general feed; friends-only posts go to mutual follows.
+class PostCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    route_id: int
+    caption: Optional[str] = Field(default=None, max_length=1000)
+    visibility: Literal["public", "friends"] = "public"
+
+# a comment on a post
+class CommentCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    body: str = Field(min_length=1, max_length=500)

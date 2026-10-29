@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.routers import users, routes, sends
+from backend.routers import users, routes, sends, follows, messages, posts
 
 app = FastAPI(title="HokieSend Backend")
 
@@ -17,6 +17,9 @@ app.add_middleware(
 app.include_router(users.router)
 app.include_router(routes.router)
 app.include_router(sends.router)
+app.include_router(follows.router)
+app.include_router(messages.router)
+app.include_router(posts.router)
 
 @app.get("/")
 def root():
