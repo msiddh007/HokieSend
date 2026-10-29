@@ -5,9 +5,18 @@ import type {
   ActiveRoutesResponse,
   AuthResponse,
   ClimbRoute,
+  ConversationListResponse,
+  ConversationSummary,
+  CreatePostPayload,
   CreateRoutePayload,
   CreateSendPayload,
+  DirectMessage,
+  FollowStatus,
+  Post,
+  PostComment,
   User,
+  UserProfile,
+  UserSummary,
 } from '@/types';
 
 /**
@@ -25,7 +34,7 @@ function resolveApiBaseUrl(): string {
     const host = hostUri.split(':')[0];
     if (host) {
       // When using `expo start --tunnel`, route API calls through the same tunnel (proxied by metro.config.js to :8000)
-      if (host.endsWith('.exp.direct') || host.includes('ngrok')) {
+      if (host.endsWith('.exp.direct') || host.endsWith('.on.expo.app') || host.includes('ngrok')) {
         return `http://${hostUri}`;
       }
       return `http://${host}:8000`;
@@ -359,6 +368,155 @@ export const api = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  users: {
+    async search(query: string): Promise<{ users: UserSummary[] }> {
+      return request<{ users: UserSummary[] }>(
+        `/users/search?q=${encodeURIComponent(query.trim())}`
+      );
+    },
+
+    async profile(userId: string): Promise<UserProfile> {
+      return request<UserProfile>(`/users/${userId}/profile`);
+    },
+
+    async setPrivacy(isPrivate: boolean): Promise<{ message: string; is_private: boolean }> {
+      return request<{ message: string; is_private: boolean }>('/users/me/privacy', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_private: isPrivate }),
+      });
+    },
+  },
+
+  follows: {
+    async follow(userId: string): Promise<{ message: string; follow_status: FollowStatus }> {
+      return request<{ message: string; follow_status: FollowStatus }>(`/follows/${userId}`, {
+        method: 'POST',
+      });
+    },
+
+    async unfollow(userId: string): Promise<{ message: string; follow_status: FollowStatus }> {
+      return request<{ message: string; follow_status: FollowStatus }>(`/follows/${userId}`, {
+        method: 'DELETE',
+      });
+    },
+
+    async requests(): Promise<{ requests: UserSummary[] }> {
+      return request<{ requests: UserSummary[] }>('/follows/requests');
+    },
+
+    async accept(followerId: string): Promise<{ message: string }> {
+      return request<{ message: string }>(`/follows/requests/${followerId}/accept`, {
+        method: 'POST',
+      });
+    },
+
+    async decline(followerId: string): Promise<{ message: string }> {
+      return request<{ message: string }>(`/follows/requests/${followerId}`, {
+        method: 'DELETE',
+      });
+    },
+
+    async followers(userId: string): Promise<{ followers: UserSummary[] }> {
+      return request<{ followers: UserSummary[] }>(`/follows/${userId}/followers`);
+    },
+
+    async following(userId: string): Promise<{ following: UserSummary[] }> {
+      return request<{ following: UserSummary[] }>(`/follows/${userId}/following`);
+    },
+  },
+
+  messages: {
+    async list(box: 'inbox' | 'requests' = 'inbox'): Promise<ConversationListResponse> {
+      return request<ConversationListResponse>(`/messages/conversations?box=${box}`);
+    },
+
+    async open(userId: string): Promise<{ conversation: ConversationSummary }> {
+      return request<{ conversation: ConversationSummary }>('/messages/conversations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId }),
+      });
+    },
+
+    /** Pass `afterMessageId` to poll for only messages newer than the last one already shown. */
+    async thread(
+      conversationId: number,
+      afterMessageId?: number
+    ): Promise<{ conversation: ConversationSummary; messages: DirectMessage[] }> {
+      const query = afterMessageId !== undefined ? `?after=${afterMessageId}` : '';
+      return request<{ conversation: ConversationSummary; messages: DirectMessage[] }>(
+        `/messages/conversations/${conversationId}${query}`
+      );
+    },
+
+    async send(conversationId: number, body: string): Promise<{ message: DirectMessage }> {
+      return request<{ message: DirectMessage }>(`/messages/conversations/${conversationId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body }),
+      });
+    },
+
+    async accept(conversationId: number): Promise<{ message: string }> {
+      return request<{ message: string }>(
+        `/messages/conversations/${conversationId}/accept`,
+        { method: 'POST' }
+      );
+    },
+
+    async remove(conversationId: number): Promise<{ message: string }> {
+      return request<{ message: string }>(`/messages/conversations/${conversationId}`, {
+        method: 'DELETE',
+      });
+    },
+  },
+
+  posts: {
+    /** Newest first. `friends` = you and people you follow who follow you back. */
+    async feed(options: {
+      scope?: 'all' | 'friends';
+      routeId?: number | null;
+      before?: number;
+    } = {}): Promise<{ posts: Post[] }> {
+      const params = new URLSearchParams();
+      params.set('scope', options.scope ?? 'all');
+      if (options.routeId != null) params.set('route_id', String(options.routeId));
+      if (options.before !== undefined) params.set('before', String(options.before));
+      return request<{ posts: Post[] }>(`/posts?${params.toString()}`);
+    },
+
+    async create(payload: CreatePostPayload): Promise<{ message: string; post: Post }> {
+      return request<{ message: string; post: Post }>('/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    },
+
+    async remove(postId: number): Promise<{ message: string }> {
+      return request<{ message: string }>(`/posts/${postId}`, { method: 'DELETE' });
+    },
+
+    async comments(postId: number): Promise<{ post: Post; comments: PostComment[] }> {
+      return request<{ post: Post; comments: PostComment[] }>(`/posts/${postId}/comments`);
+    },
+
+    async addComment(postId: number, body: string): Promise<{ comment: PostComment }> {
+      return request<{ comment: PostComment }>(`/posts/${postId}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body }),
+      });
+    },
+
+    async removeComment(postId: number, commentId: number): Promise<{ message: string }> {
+      return request<{ message: string }>(`/posts/${postId}/comments/${commentId}`, {
+        method: 'DELETE',
       });
     },
   },

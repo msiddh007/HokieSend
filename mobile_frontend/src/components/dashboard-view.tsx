@@ -15,11 +15,29 @@ import {
   getWallSurfacePoint,
   type WallPlacementPoint,
 } from '@/components/bouldering-wall-3d';
+import { ChatThread } from '@/components/social/chat-thread';
+import { FeedTab } from '@/components/social/feed-tab';
+import { MessagesTab } from '@/components/social/messages-tab';
+import { PostDetailView } from '@/components/social/post-detail-view';
+import { PostTab } from '@/components/social/post-tab';
+import { ProfileTab } from '@/components/social/profile-tab';
+import { BackHeader } from '@/components/social/social-ui';
+import { UserProfileView } from '@/components/social/user-profile-view';
+import { resolveHoldColor } from '@/constants/holds';
 import { BrandColors, Colors, Fonts } from '@/constants/theme';
 import { api } from '@/services/api';
 import type { ClimbDifficulty, ClimbRoute, User } from '@/types';
 
-type DashboardTab = 'wall' | 'feed' | 'ai_coach' | 'profile';
+type DashboardTab = 'wall' | 'feed' | 'post' | 'ai_coach' | 'profile';
+
+// Full-screen views layered over the tabs. Stacked so "Back" returns to the previous one.
+type Overlay =
+  | { type: 'user'; userId: string }
+  | { type: 'chat'; conversationId: number }
+  | { type: 'post'; postId: number }
+  | { type: 'messages' };
+
+const UNREAD_POLL_MS = 15000;
 type DifficultyFilter = 'all' | ClimbDifficulty;
 
 const DIFFICULTY_FILTERS: { key: DifficultyFilter; label: string }[] = [
@@ -47,24 +65,6 @@ const HOLD_COLOR_OPTIONS = [
   'pink',
   'black',
 ] as const;
-
-const HOLD_COLOR_MAP: Record<string, string> = {
-  blue: '#1E6BB8',
-  orange: '#D9531E',
-  green: '#23864C',
-  yellow: '#E0A800',
-  red: '#C92A2A',
-  purple: '#6741D9',
-  pink: '#D6336C',
-  black: '#212529',
-  white: '#ADB5BD',
-  maroon: '#861F41',
-};
-
-function resolveHoldColor(colorName: string): string {
-  const normalized = colorName.trim().toLowerCase();
-  return HOLD_COLOR_MAP[normalized] ?? BrandColors.orange;
-}
 
 function capitalize(str: string): string {
   if (!str) return '';
@@ -104,6 +104,46 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
   const [routesError, setRoutesError] = useState<string | null>(null);
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyFilter>('all');
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null);
+
+  // Social: overlay stack (other profiles, chats) and the unread badge on the Messages tab
+  const [overlays, setOverlays] = useState<Overlay[]>([]);
+  const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  const [feedRefreshKey, setFeedRefreshKey] = useState<number>(0);
+  const currentOverlay = overlays.length > 0 ? overlays[overlays.length - 1] : null;
+
+  const pushOverlay = useCallback((overlay: Overlay) => {
+    setOverlays((prev) => [...prev, overlay]);
+  }, []);
+  const popOverlay = useCallback(() => {
+    setOverlays((prev) => prev.slice(0, -1));
+  }, []);
+
+  const openDirectMessage = useCallback(
+    async (userId: string) => {
+      const res = await api.messages.open(userId);
+      pushOverlay({ type: 'chat', conversationId: res.conversation.conversation_id });
+    },
+    [pushOverlay]
+  );
+
+  // Keep the Messages badge fresh while the user is elsewhere in the app
+  useEffect(() => {
+    let cancelled = false;
+    const refreshUnread = async () => {
+      try {
+        const res = await api.messages.list('inbox');
+        if (!cancelled) setUnreadMessages(res.unread_total);
+      } catch {
+        // badge is best-effort
+      }
+    };
+    refreshUnread();
+    const timer = setInterval(refreshUnread, UNREAD_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   // Admin 3D click-to-insert state
   const [adminPlacementMode, setAdminPlacementMode] = useState<boolean>(false);
@@ -253,8 +293,9 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             <Text style={[styles.wallTitle, { color: palette.text }]}>Bouldering Wall</Text>
           </View>
 
+          <View style={styles.headerActions}>
           {activeTab === 'wall' && (
-            <View style={styles.headerActions}>
+            <>
               {isAdmin && (
                 <Pressable
                   onPress={() => {
@@ -297,8 +338,28 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                   ↻ Sync
                 </Text>
               </Pressable>
-            </View>
+            </>
           )}
+
+          <Pressable
+            onPress={() => pushOverlay({ type: 'messages' })}
+            hitSlop={8}
+            accessibilityLabel="Messages"
+            style={({ pressed }) => [
+              styles.messagesButton,
+              {
+                borderColor: palette.border,
+                backgroundColor: pressed ? palette.backgroundElement : palette.surface,
+              },
+            ]}>
+            <View style={[styles.messagesIcon, { borderColor: BrandColors.maroon }]} />
+            {unreadMessages > 0 && (
+              <View style={styles.navBadge}>
+                <Text style={styles.navBadgeText}>{unreadMessages > 9 ? '9+' : unreadMessages}</Text>
+              </View>
+            )}
+          </Pressable>
+          </View>
         </View>
 
         {/* Main Tab Content */}
@@ -734,24 +795,12 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
           )}
 
           {activeTab === 'feed' && (
-            <View style={styles.placeholderSection}>
-              <View
-                style={[
-                  styles.placeholderCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}>
-                <Text style={[styles.placeholderEyebrow, { color: BrandColors.orange }]}>
-                  COMMUNITY BETA
-                </Text>
-                <Text style={[styles.placeholderTitle, { color: palette.text }]}>
-                  Climber Feed
-                </Text>
-                <Text style={[styles.placeholderBody, { color: palette.textSecondary }]}>
-                  Watch recent sends, beta videos, and community updates from climbers at the
-                  Bouldering Wall.
-                </Text>
-              </View>
-            </View>
+            <FeedTab
+              routes={routes}
+              refreshKey={feedRefreshKey}
+              onOpenPost={(postId) => pushOverlay({ type: 'post', postId })}
+              onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+            />
           )}
 
           {activeTab === 'ai_coach' && (
@@ -773,51 +822,22 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             </View>
           )}
 
+          {activeTab === 'post' && (
+            <PostTab
+              routes={routes}
+              onPosted={() => {
+                setFeedRefreshKey((key) => key + 1);
+                setActiveTab('feed');
+              }}
+            />
+          )}
+
           {activeTab === 'profile' && (
-            <View style={styles.placeholderSection}>
-              <View
-                style={[
-                  styles.placeholderCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}>
-                <View style={styles.profileBadgeRow}>
-                  <View style={styles.signedInPill}>
-                    <View style={styles.signedInDot} />
-                    <Text style={styles.signedInPillText}>SIGNED IN</Text>
-                  </View>
-                  <Text style={[styles.roleText, { color: BrandColors.orange }]}>
-                    {user.role.toUpperCase()}
-                  </Text>
-                </View>
-
-                <Text style={[styles.placeholderTitle, { color: palette.text }]}>
-                  {user.name}
-                </Text>
-                <Text style={[styles.profileEmail, { color: palette.textSecondary }]}>
-                  {user.email}
-                </Text>
-
-                <View style={[styles.profileDivider, { backgroundColor: palette.border }]} />
-
-                <Text style={[styles.placeholderBody, { color: palette.textSecondary }]}>
-                  Active Climber ID: #{user.user_id}
-                </Text>
-
-                <Pressable
-                  onPress={onLogout}
-                  style={({ pressed }) => [
-                    styles.signOutButton,
-                    {
-                      borderColor: palette.border,
-                      backgroundColor: pressed ? palette.backgroundElement : 'transparent',
-                    },
-                  ]}>
-                  <Text style={[styles.signOutButtonText, { color: palette.text }]}>
-                    Sign Out
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
+            <ProfileTab
+              user={user}
+              onLogout={onLogout}
+              onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+            />
           )}
         </View>
 
@@ -874,6 +894,35 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             </Text>
           </Pressable>
 
+          <Pressable onPress={() => setActiveTab('post')} style={styles.navTabItem}>
+            <View
+              style={[
+                styles.navIconSquare,
+                styles.navIconPlus,
+                {
+                  borderColor: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
+                },
+              ]}>
+              <Text
+                style={[
+                  styles.navIconPlusText,
+                  { color: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary },
+                ]}>
+                +
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.navTabLabel,
+                {
+                  color: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
+                  fontWeight: activeTab === 'post' ? '700' : '500',
+                },
+              ]}>
+              Post
+            </Text>
+          </Pressable>
+
           <Pressable onPress={() => setActiveTab('ai_coach')} style={styles.navTabItem}>
             <View
               style={[
@@ -919,6 +968,56 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
           </Pressable>
         </View>
       </SafeAreaView>
+
+      {/* Full-screen overlays (other climbers' profiles, chats). The tabs stay mounted underneath. */}
+      {currentOverlay && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: palette.background }]}>
+          <SafeAreaView style={styles.safeArea}>
+            {currentOverlay.type === 'user' && (
+              <UserProfileView
+                key={`user-${currentOverlay.userId}`}
+                userId={currentOverlay.userId}
+                onBack={popOverlay}
+                onMessage={openDirectMessage}
+              />
+            )}
+            {currentOverlay.type === 'chat' && (
+              <ChatThread
+                key={`chat-${currentOverlay.conversationId}`}
+                conversationId={currentOverlay.conversationId}
+                currentUser={user}
+                onBack={popOverlay}
+                onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+              />
+            )}
+            {currentOverlay.type === 'post' && (
+              <PostDetailView
+                key={`post-${currentOverlay.postId}`}
+                postId={currentOverlay.postId}
+                onBack={() => {
+                  popOverlay();
+                  setFeedRefreshKey((key) => key + 1);
+                }}
+                onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+              />
+            )}
+            {currentOverlay.type === 'messages' && (
+              <View style={styles.overlayFill}>
+                <BackHeader onBack={popOverlay}>
+                  <Text style={[styles.overlayTitle, { color: palette.text }]}>Messages</Text>
+                </BackHeader>
+                <MessagesTab
+                  currentUser={user}
+                  onOpenConversation={(conversationId) =>
+                    pushOverlay({ type: 'chat', conversationId })
+                  }
+                  onUnreadChange={setUnreadMessages}
+                />
+              </View>
+            )}
+          </SafeAreaView>
+        </View>
+      )}
     </View>
   );
 }
@@ -1360,6 +1459,54 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 2,
+  },
+  navIconPlus: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navIconPlusText: {
+    fontSize: 17,
+    fontWeight: '800',
+    lineHeight: 19,
+  },
+  messagesButton: {
+    width: 36,
+    height: 32,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  messagesIcon: {
+    width: 16,
+    height: 14,
+    borderRadius: 7,
+    borderBottomLeftRadius: 2,
+    borderWidth: 2,
+  },
+  overlayFill: {
+    flex: 1,
+  },
+  overlayTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  navBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    backgroundColor: BrandColors.orange,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
   },
   navTabLabel: {
     fontSize: 12,

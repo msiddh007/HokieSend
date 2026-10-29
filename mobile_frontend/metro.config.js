@@ -3,7 +3,7 @@ const http = require('http');
 
 const config = getDefaultConfig(__dirname);
 
-const BACKEND_PREFIXES = ['/users', '/routes', '/sends'];
+const BACKEND_PREFIXES = ['/users', '/routes', '/sends', '/follows', '/messages', '/posts'];
 
 config.server = {
   ...config.server,

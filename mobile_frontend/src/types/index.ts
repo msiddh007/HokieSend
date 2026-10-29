@@ -3,6 +3,7 @@ export interface User {
   name: string;
   email: string;
   role: string;
+  is_private?: boolean;
 }
 
 export interface AuthResponse {
@@ -45,4 +46,101 @@ export interface CreateSendPayload {
   v_scale_rating: number;
 }
 
+export interface LoggedSend {
+  send_id: number;
+  attempts: number | null;
+  v_scale_rating: number | null;
+  climbed_date: string;
+  route_id: number;
+  difficulty: string;
+  color: string;
+}
 
+/** How the current user follows someone: not at all, requested (private account), or approved. */
+export type FollowStatus = 'none' | 'pending' | 'following';
+
+export interface UserSummary {
+  user_id: string;
+  name: string;
+  is_private: boolean;
+  follow_status?: FollowStatus;
+}
+
+export interface UserProfile {
+  user_id: string;
+  name: string;
+  role: string;
+  is_private: boolean;
+  is_self: boolean;
+  follower_count: number;
+  following_count: number;
+  follow_status: FollowStatus;
+  follows_you: boolean;
+  /** Both users follow each other — "friends". */
+  is_mutual: boolean;
+  /** False when the account is private and the current user isn't an approved follower. */
+  can_view: boolean;
+  sends: LoggedSend[] | null;
+}
+
+export interface ConversationSummary {
+  conversation_id: number;
+  /** A request waiting for the current user to accept (they're the recipient). */
+  is_request: boolean;
+  /** A request the current user sent that the other person hasn't accepted yet. */
+  awaiting_acceptance: boolean;
+  last_message_at: string;
+  other_user: UserSummary;
+  last_message: { body: string; sender_id: string } | null;
+  unread_count: number;
+}
+
+export interface ConversationListResponse {
+  conversations: ConversationSummary[];
+  request_count: number;
+  unread_total: number;
+}
+
+export interface DirectMessage {
+  message_id: number;
+  sender_id: string;
+  body: string;
+  created_at: string;
+  read_at: string | null;
+}
+
+
+
+/** Public posts go to the climb's general feed; friends-only posts go to mutual follows. */
+export type PostVisibility = 'public' | 'friends';
+
+export interface Post {
+  post_id: number;
+  caption: string | null;
+  visibility: PostVisibility;
+  created_at: string;
+  comment_count: number;
+  is_mine: boolean;
+  author: { user_id: string; name: string; is_private: boolean };
+  route: {
+    route_id: number;
+    color: string;
+    difficulty: string;
+    wall_section: string | null;
+  } | null;
+}
+
+export interface PostComment {
+  comment_id: number;
+  body: string;
+  created_at: string;
+  author: { user_id: string; name: string };
+  /** You wrote it, or it's on your post. */
+  can_delete: boolean;
+}
+
+export interface CreatePostPayload {
+  route_id: number;
+  caption?: string;
+  visibility: PostVisibility;
+}
