@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 7XqGb5RXmPj54ZXny7vThQKMMimohmSMr8fvt0CFaAf2yEktcSf60yxldeTz86T
+\restrict gwrcsKt4Wj6r0a8olhU5bhjReq3cL0CxACTz1LqkYHeFKfpuAv4eWn6FdPMK2Ey
 
 -- Dumped from database version 18.6
 -- Dumped by pg_dump version 18.6
@@ -19,17 +19,44 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+ALTER TABLE IF EXISTS ONLY public.posts DROP CONSTRAINT IF EXISTS posts_user_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.posts DROP CONSTRAINT IF EXISTS posts_route_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.post_comments DROP CONSTRAINT IF EXISTS post_comments_user_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.post_comments DROP CONSTRAINT IF EXISTS post_comments_post_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.messages DROP CONSTRAINT IF EXISTS messages_sender_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.messages DROP CONSTRAINT IF EXISTS messages_conversation_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.follows DROP CONSTRAINT IF EXISTS follows_follower_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.follows DROP CONSTRAINT IF EXISTS follows_followee_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.videos DROP CONSTRAINT IF EXISTS fk_userid;
 ALTER TABLE IF EXISTS ONLY public.sends DROP CONSTRAINT IF EXISTS fk_userid;
 ALTER TABLE IF EXISTS ONLY public.videos DROP CONSTRAINT IF EXISTS fk_sendid;
 ALTER TABLE IF EXISTS ONLY public.sends DROP CONSTRAINT IF EXISTS fk_routeid;
+ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_user_b_fkey;
+ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_user_a_fkey;
+ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_initiator_id_fkey;
+DROP INDEX IF EXISTS public.idx_posts_user;
+DROP INDEX IF EXISTS public.idx_posts_route;
+DROP INDEX IF EXISTS public.idx_posts_created;
+DROP INDEX IF EXISTS public.idx_post_comments_post;
+DROP INDEX IF EXISTS public.idx_messages_conversation;
+DROP INDEX IF EXISTS public.idx_follows_followee;
 ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;
 ALTER TABLE IF EXISTS ONLY public.routes DROP CONSTRAINT IF EXISTS routes_pkey;
+ALTER TABLE IF EXISTS ONLY public.posts DROP CONSTRAINT IF EXISTS posts_pkey;
+ALTER TABLE IF EXISTS ONLY public.post_comments DROP CONSTRAINT IF EXISTS post_comments_pkey;
 ALTER TABLE IF EXISTS ONLY public.videos DROP CONSTRAINT IF EXISTS pk_videoid;
 ALTER TABLE IF EXISTS ONLY public.sends DROP CONSTRAINT IF EXISTS pk_sendid;
+ALTER TABLE IF EXISTS ONLY public.messages DROP CONSTRAINT IF EXISTS messages_pkey;
+ALTER TABLE IF EXISTS ONLY public.follows DROP CONSTRAINT IF EXISTS follows_pkey;
+ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_user_a_user_b_key;
+ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_pkey;
 ALTER TABLE IF EXISTS public.videos ALTER COLUMN video_id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.sends ALTER COLUMN send_id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.routes ALTER COLUMN route_id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.posts ALTER COLUMN post_id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.post_comments ALTER COLUMN comment_id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.messages ALTER COLUMN message_id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.conversations ALTER COLUMN conversation_id DROP DEFAULT;
 DROP SEQUENCE IF EXISTS public.videos_video_id_seq;
 DROP TABLE IF EXISTS public.videos;
 DROP TABLE IF EXISTS public.users;
@@ -37,9 +64,173 @@ DROP SEQUENCE IF EXISTS public.sends_send_id_seq;
 DROP TABLE IF EXISTS public.sends;
 DROP SEQUENCE IF EXISTS public.routes_route_id_seq;
 DROP TABLE IF EXISTS public.routes;
+DROP SEQUENCE IF EXISTS public.posts_post_id_seq;
+DROP TABLE IF EXISTS public.posts;
+DROP SEQUENCE IF EXISTS public.post_comments_comment_id_seq;
+DROP TABLE IF EXISTS public.post_comments;
+DROP SEQUENCE IF EXISTS public.messages_message_id_seq;
+DROP TABLE IF EXISTS public.messages;
+DROP TABLE IF EXISTS public.follows;
+DROP SEQUENCE IF EXISTS public.conversations_conversation_id_seq;
+DROP TABLE IF EXISTS public.conversations;
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: conversations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.conversations (
+    conversation_id integer NOT NULL,
+    user_a uuid NOT NULL,
+    user_b uuid NOT NULL,
+    initiator_id uuid NOT NULL,
+    is_request boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_message_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT conversations_check CHECK ((user_a < user_b))
+);
+
+
+--
+-- Name: conversations_conversation_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.conversations_conversation_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: conversations_conversation_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.conversations_conversation_id_seq OWNED BY public.conversations.conversation_id;
+
+
+--
+-- Name: follows; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.follows (
+    follower_id uuid NOT NULL,
+    followee_id uuid NOT NULL,
+    status text DEFAULT 'accepted'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT follows_check CHECK ((follower_id <> followee_id)),
+    CONSTRAINT follows_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text])))
+);
+
+
+--
+-- Name: messages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.messages (
+    message_id integer NOT NULL,
+    conversation_id integer NOT NULL,
+    sender_id uuid NOT NULL,
+    body text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    read_at timestamp with time zone,
+    CONSTRAINT messages_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 2000)))
+);
+
+
+--
+-- Name: messages_message_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.messages_message_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: messages_message_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.messages_message_id_seq OWNED BY public.messages.message_id;
+
+
+--
+-- Name: post_comments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.post_comments (
+    comment_id integer NOT NULL,
+    post_id integer NOT NULL,
+    user_id uuid NOT NULL,
+    body text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT post_comments_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 500)))
+);
+
+
+--
+-- Name: post_comments_comment_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.post_comments_comment_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: post_comments_comment_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.post_comments_comment_id_seq OWNED BY public.post_comments.comment_id;
+
+
+--
+-- Name: posts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.posts (
+    post_id integer NOT NULL,
+    user_id uuid NOT NULL,
+    route_id integer,
+    caption text,
+    visibility text DEFAULT 'public'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT posts_caption_check CHECK (((caption IS NULL) OR (char_length(caption) <= 1000))),
+    CONSTRAINT posts_visibility_check CHECK ((visibility = ANY (ARRAY['public'::text, 'friends'::text])))
+);
+
+
+--
+-- Name: posts_post_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.posts_post_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: posts_post_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.posts_post_id_seq OWNED BY public.posts.post_id;
+
 
 --
 -- Name: routes; Type: TABLE; Schema: public; Owner: -
@@ -120,7 +311,8 @@ CREATE TABLE public.users (
     name text NOT NULL,
     email text NOT NULL,
     hashed_password text NOT NULL,
-    permission text DEFAULT 'Climber'::text NOT NULL
+    permission text DEFAULT 'Climber'::text NOT NULL,
+    is_private boolean DEFAULT false NOT NULL
 );
 
 
@@ -157,6 +349,34 @@ ALTER SEQUENCE public.videos_video_id_seq OWNED BY public.videos.video_id;
 
 
 --
+-- Name: conversations conversation_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations ALTER COLUMN conversation_id SET DEFAULT nextval('public.conversations_conversation_id_seq'::regclass);
+
+
+--
+-- Name: messages message_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages ALTER COLUMN message_id SET DEFAULT nextval('public.messages_message_id_seq'::regclass);
+
+
+--
+-- Name: post_comments comment_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.post_comments ALTER COLUMN comment_id SET DEFAULT nextval('public.post_comments_comment_id_seq'::regclass);
+
+
+--
+-- Name: posts post_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.posts ALTER COLUMN post_id SET DEFAULT nextval('public.posts_post_id_seq'::regclass);
+
+
+--
 -- Name: routes route_id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -175,6 +395,36 @@ ALTER TABLE ONLY public.sends ALTER COLUMN send_id SET DEFAULT nextval('public.s
 --
 
 ALTER TABLE ONLY public.videos ALTER COLUMN video_id SET DEFAULT nextval('public.videos_video_id_seq'::regclass);
+
+
+--
+-- Data for Name: conversations; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: follows; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: messages; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: post_comments; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: posts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
 
 
 --
@@ -200,14 +450,42 @@ INSERT INTO public.sends VALUES (1, 'd757b893-94e7-41df-a995-14184e23f1a5', 1, 1
 -- Data for Name: users; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.users VALUES ('d757b893-94e7-41df-a995-14184e23f1a5', 'test', 'test@vt.edu', '$2b$12$b4ViSUpqm9w/5odRfi6jouSpThdzBcTP5opQyf3KoDE1SuSKt2Hsm', 'Admin');
-INSERT INTO public.users VALUES ('51d9653b-e38d-46d2-982f-d14fe6726ed3', 'Hokie Bird', 'hokie@vt.edu', '$2b$12$cZMNYdZiZpo.bm21te97JeA5BMx59S4gNk/xnYBaOtYBuqhAiZeMa', 'Climber');
+INSERT INTO public.users VALUES ('51d9653b-e38d-46d2-982f-d14fe6726ed3', 'Hokie Bird', 'hokie@vt.edu', '$2b$12$cZMNYdZiZpo.bm21te97JeA5BMx59S4gNk/xnYBaOtYBuqhAiZeMa', 'Climber', false);
+INSERT INTO public.users VALUES ('d757b893-94e7-41df-a995-14184e23f1a5', 'test', 'test@vt.edu', '$2b$12$b4ViSUpqm9w/5odRfi6jouSpThdzBcTP5opQyf3KoDE1SuSKt2Hsm', 'Admin', false);
 
 
 --
 -- Data for Name: videos; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+
+
+--
+-- Name: conversations_conversation_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.conversations_conversation_id_seq', 1, false);
+
+
+--
+-- Name: messages_message_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.messages_message_id_seq', 1, false);
+
+
+--
+-- Name: post_comments_comment_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.post_comments_comment_id_seq', 1, false);
+
+
+--
+-- Name: posts_post_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.posts_post_id_seq', 1, false);
 
 
 --
@@ -232,6 +510,38 @@ SELECT pg_catalog.setval('public.videos_video_id_seq', 1, false);
 
 
 --
+-- Name: conversations conversations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_pkey PRIMARY KEY (conversation_id);
+
+
+--
+-- Name: conversations conversations_user_a_user_b_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_user_a_user_b_key UNIQUE (user_a, user_b);
+
+
+--
+-- Name: follows follows_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.follows
+    ADD CONSTRAINT follows_pkey PRIMARY KEY (follower_id, followee_id);
+
+
+--
+-- Name: messages messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT messages_pkey PRIMARY KEY (message_id);
+
+
+--
 -- Name: sends pk_sendid; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -248,6 +558,22 @@ ALTER TABLE ONLY public.videos
 
 
 --
+-- Name: post_comments post_comments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.post_comments
+    ADD CONSTRAINT post_comments_pkey PRIMARY KEY (comment_id);
+
+
+--
+-- Name: posts posts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.posts
+    ADD CONSTRAINT posts_pkey PRIMARY KEY (post_id);
+
+
+--
 -- Name: routes routes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -261,6 +587,72 @@ ALTER TABLE ONLY public.routes
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: idx_follows_followee; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_follows_followee ON public.follows USING btree (followee_id, status);
+
+
+--
+-- Name: idx_messages_conversation; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_messages_conversation ON public.messages USING btree (conversation_id, message_id);
+
+
+--
+-- Name: idx_post_comments_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_post_comments_post ON public.post_comments USING btree (post_id, comment_id);
+
+
+--
+-- Name: idx_posts_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_posts_created ON public.posts USING btree (post_id DESC);
+
+
+--
+-- Name: idx_posts_route; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_posts_route ON public.posts USING btree (route_id, post_id DESC);
+
+
+--
+-- Name: idx_posts_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_posts_user ON public.posts USING btree (user_id, post_id DESC);
+
+
+--
+-- Name: conversations conversations_initiator_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_initiator_id_fkey FOREIGN KEY (initiator_id) REFERENCES public.users(user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: conversations conversations_user_a_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_user_a_fkey FOREIGN KEY (user_a) REFERENCES public.users(user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: conversations conversations_user_b_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_user_b_fkey FOREIGN KEY (user_b) REFERENCES public.users(user_id) ON DELETE CASCADE;
 
 
 --
@@ -296,8 +688,72 @@ ALTER TABLE ONLY public.videos
 
 
 --
+-- Name: follows follows_followee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.follows
+    ADD CONSTRAINT follows_followee_id_fkey FOREIGN KEY (followee_id) REFERENCES public.users(user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: follows follows_follower_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.follows
+    ADD CONSTRAINT follows_follower_id_fkey FOREIGN KEY (follower_id) REFERENCES public.users(user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: messages messages_conversation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.conversations(conversation_id) ON DELETE CASCADE;
+
+
+--
+-- Name: messages messages_sender_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT messages_sender_id_fkey FOREIGN KEY (sender_id) REFERENCES public.users(user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: post_comments post_comments_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.post_comments
+    ADD CONSTRAINT post_comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.posts(post_id) ON DELETE CASCADE;
+
+
+--
+-- Name: post_comments post_comments_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.post_comments
+    ADD CONSTRAINT post_comments_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: posts posts_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.posts
+    ADD CONSTRAINT posts_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.routes(route_id) ON DELETE SET NULL;
+
+
+--
+-- Name: posts posts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.posts
+    ADD CONSTRAINT posts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id) ON DELETE CASCADE;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 7XqGb5RXmPj54ZXny7vThQKMMimohmSMr8fvt0CFaAf2yEktcSf60yxldeTz86T
+\unrestrict gwrcsKt4Wj6r0a8olhU5bhjReq3cL0CxACTz1LqkYHeFKfpuAv4eWn6FdPMK2Ey
 

@@ -15,11 +15,36 @@ import {
   getWallSurfacePoint,
   type WallPlacementPoint,
 } from '@/components/bouldering-wall-3d';
+import { ChatThread } from '@/components/social/chat-thread';
+import { FeedTab } from '@/components/social/feed-tab';
+import { MessagesTab, type MessageBox } from '@/components/social/messages-tab';
+import { PostDetailView } from '@/components/social/post-detail-view';
+import { PostTab } from '@/components/social/post-tab';
+import { ProfileTab } from '@/components/social/profile-tab';
+import { BackHeader } from '@/components/social/social-ui';
+import { UserProfileView } from '@/components/social/user-profile-view';
+import { resolveHoldColor } from '@/constants/holds';
 import { BrandColors, Colors, Fonts } from '@/constants/theme';
 import { api } from '@/services/api';
-import type { ClimbDifficulty, ClimbRoute, User } from '@/types';
+import type {
+  ClimbDifficulty,
+  ClimbRoute,
+  ConversationSummary,
+  Post,
+  User,
+} from '@/types';
 
-type DashboardTab = 'wall' | 'feed' | 'ai_coach' | 'profile';
+type DashboardTab = 'wall' | 'feed' | 'post' | 'ai_coach' | 'profile';
+
+// Full-screen views layered over the tabs. Stacked so "Back" returns to the previous one.
+type Overlay =
+  | { type: 'user'; userId: string }
+  | { type: 'chat'; conversationId: number }
+  | { type: 'post'; postId: number }
+  | { type: 'messages' };
+
+const UNREAD_POLL_MS = 15000;
+const MESSAGES_OPEN_POLL_MS = 10000;
 type DifficultyFilter = 'all' | ClimbDifficulty;
 
 const DIFFICULTY_FILTERS: { key: DifficultyFilter; label: string }[] = [
@@ -47,24 +72,6 @@ const HOLD_COLOR_OPTIONS = [
   'pink',
   'black',
 ] as const;
-
-const HOLD_COLOR_MAP: Record<string, string> = {
-  blue: '#1E6BB8',
-  orange: '#D9531E',
-  green: '#23864C',
-  yellow: '#E0A800',
-  red: '#C92A2A',
-  purple: '#6741D9',
-  pink: '#D6336C',
-  black: '#212529',
-  white: '#ADB5BD',
-  maroon: '#861F41',
-};
-
-function resolveHoldColor(colorName: string): string {
-  const normalized = colorName.trim().toLowerCase();
-  return HOLD_COLOR_MAP[normalized] ?? BrandColors.orange;
-}
 
 function capitalize(str: string): string {
   if (!str) return '';
@@ -99,11 +106,109 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
   const isAdmin = user.role.trim().toLowerCase() === 'admin';
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('wall');
+  const [visitedTabs, setVisitedTabs] = useState<Record<DashboardTab, boolean>>({
+    wall: true,
+    feed: false,
+    post: false,
+    ai_coach: false,
+    profile: false,
+  });
+
+  const switchTab = useCallback((tab: DashboardTab) => {
+    setActiveTab(tab);
+    setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+  }, []);
+
   const [routes, setRoutes] = useState<ClimbRoute[]>([]);
   const [loadingRoutes, setLoadingRoutes] = useState<boolean>(true);
   const [routesError, setRoutesError] = useState<string | null>(null);
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyFilter>('all');
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null);
+
+  // Social: overlay stack (other profiles, chats) and cached messages / badge state
+  const [overlays, setOverlays] = useState<Overlay[]>([]);
+  const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  const [messageBox, setMessageBox] = useState<MessageBox>('inbox');
+  const [inboxConversations, setInboxConversations] = useState<ConversationSummary[] | null>(null);
+  const [requestsConversations, setRequestsConversations] = useState<ConversationSummary[] | null>(
+    null
+  );
+  const [messageRequestCount, setMessageRequestCount] = useState<number>(0);
+  const [feedRefreshKey, setFeedRefreshKey] = useState<number>(0);
+  const [profileRefreshKey, setProfileRefreshKey] = useState<number>(0);
+  const [updatedFeedPost, setUpdatedFeedPost] = useState<Post | null>(null);
+  const [deletedFeedPostId, setDeletedFeedPostId] = useState<number | null>(null);
+  const currentOverlay = overlays.length > 0 ? overlays[overlays.length - 1] : null;
+
+  const pushOverlay = useCallback((overlay: Overlay) => {
+    setOverlays((prev) => [...prev, overlay]);
+  }, []);
+  const popOverlay = useCallback(() => {
+    setOverlays((prev) => prev.slice(0, -1));
+  }, []);
+
+  const refreshMessagesBox = useCallback(async (box: MessageBox = 'inbox') => {
+    const res = await api.messages.list(box);
+    setUnreadMessages(res.unread_total);
+    setMessageRequestCount(res.request_count);
+    if (box === 'inbox') {
+      setInboxConversations(res.conversations);
+    } else {
+      setRequestsConversations(res.conversations);
+    }
+  }, []);
+
+  const openDirectMessage = useCallback(
+    async (userId: string) => {
+      const res = await api.messages.open(userId);
+      pushOverlay({ type: 'chat', conversationId: res.conversation.conversation_id });
+    },
+    [pushOverlay]
+  );
+
+  // Single unified polling loop for messages & unread badge (no duplicate timers)
+  const isMessagesOverlayOpen = currentOverlay?.type === 'messages';
+  const isChatOverlayOpen = currentOverlay?.type === 'chat';
+  useEffect(() => {
+    if (isChatOverlayOpen) return;
+    let cancelled = false;
+    const targetBox: MessageBox = isMessagesOverlayOpen ? messageBox : 'inbox';
+    const pollMs = isMessagesOverlayOpen ? MESSAGES_OPEN_POLL_MS : UNREAD_POLL_MS;
+
+    const poll = async () => {
+      try {
+        const res = await api.messages.list(targetBox);
+        if (cancelled) return;
+        setUnreadMessages(res.unread_total);
+        setMessageRequestCount(res.request_count);
+        if (targetBox === 'inbox') {
+          setInboxConversations(res.conversations);
+        } else {
+          setRequestsConversations(res.conversations);
+        }
+      } catch {
+        // background poll is best-effort
+      }
+    };
+
+    // Only fire immediately if we haven't cached this box yet; otherwise wait for interval
+    const hasCachedBox =
+      targetBox === 'inbox' ? inboxConversations !== null : requestsConversations !== null;
+    if (!hasCachedBox) {
+      poll();
+    }
+    const timer = setInterval(poll, pollMs);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [
+    isMessagesOverlayOpen,
+    isChatOverlayOpen,
+    messageBox,
+    inboxConversations,
+    requestsConversations,
+  ]);
 
   // Admin 3D click-to-insert state
   const [adminPlacementMode, setAdminPlacementMode] = useState<boolean>(false);
@@ -233,6 +338,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
         )})!`,
       });
       setShowLogSendBox(false);
+      setProfileRefreshKey((key) => key + 1);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not log send.';
       setSendFeedback({ type: 'error', text: msg });
@@ -253,8 +359,9 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             <Text style={[styles.wallTitle, { color: palette.text }]}>Bouldering Wall</Text>
           </View>
 
+          <View style={styles.headerActions}>
           {activeTab === 'wall' && (
-            <View style={styles.headerActions}>
+            <>
               {isAdmin && (
                 <Pressable
                   onPress={() => {
@@ -297,13 +404,33 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                   ↻ Sync
                 </Text>
               </Pressable>
-            </View>
+            </>
           )}
+
+          <Pressable
+            onPress={() => pushOverlay({ type: 'messages' })}
+            hitSlop={8}
+            accessibilityLabel="Messages"
+            style={({ pressed }) => [
+              styles.messagesButton,
+              {
+                borderColor: palette.border,
+                backgroundColor: pressed ? palette.backgroundElement : palette.surface,
+              },
+            ]}>
+            <View style={[styles.messagesIcon, { borderColor: BrandColors.maroon }]} />
+            {unreadMessages > 0 && (
+              <View style={styles.navBadge}>
+                <Text style={styles.navBadgeText}>{unreadMessages > 9 ? '9+' : unreadMessages}</Text>
+              </View>
+            )}
+          </Pressable>
+          </View>
         </View>
 
         {/* Main Tab Content */}
         <View style={styles.mainContent}>
-          {activeTab === 'wall' && (
+          <View style={[styles.tabPane, activeTab !== 'wall' && styles.hiddenTab]}>
             <ScrollView
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}>
@@ -731,92 +858,62 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                 )
               )}
             </ScrollView>
-          )}
+          </View>
 
-          {activeTab === 'feed' && (
-            <View style={styles.placeholderSection}>
-              <View
-                style={[
-                  styles.placeholderCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}>
-                <Text style={[styles.placeholderEyebrow, { color: BrandColors.orange }]}>
-                  COMMUNITY BETA
-                </Text>
-                <Text style={[styles.placeholderTitle, { color: palette.text }]}>
-                  Climber Feed
-                </Text>
-                <Text style={[styles.placeholderBody, { color: palette.textSecondary }]}>
-                  Watch recent sends, beta videos, and community updates from climbers at the
-                  Bouldering Wall.
-                </Text>
-              </View>
+          {visitedTabs.feed && (
+            <View style={[styles.tabPane, activeTab !== 'feed' && styles.hiddenTab]}>
+              <FeedTab
+                routes={routes}
+                refreshKey={feedRefreshKey}
+                updatedPost={updatedFeedPost}
+                deletedPostId={deletedFeedPostId}
+                onOpenPost={(postId) => pushOverlay({ type: 'post', postId })}
+                onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+              />
             </View>
           )}
 
-          {activeTab === 'ai_coach' && (
-            <View style={styles.placeholderSection}>
-              <View
-                style={[
-                  styles.placeholderCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}>
-                <Text style={[styles.placeholderEyebrow, { color: BrandColors.orange }]}>
-                  HOKIE SEND COACHING
-                </Text>
-                <Text style={[styles.placeholderTitle, { color: palette.text }]}>AI Coach</Text>
-                <Text style={[styles.placeholderBody, { color: palette.textSecondary }]}>
-                  Get personalized technique tips, body-positioning beta, and training
-                  recommendations tailored to your active climbs.
-                </Text>
-              </View>
-            </View>
-          )}
-
-          {activeTab === 'profile' && (
-            <View style={styles.placeholderSection}>
-              <View
-                style={[
-                  styles.placeholderCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}>
-                <View style={styles.profileBadgeRow}>
-                  <View style={styles.signedInPill}>
-                    <View style={styles.signedInDot} />
-                    <Text style={styles.signedInPillText}>SIGNED IN</Text>
-                  </View>
-                  <Text style={[styles.roleText, { color: BrandColors.orange }]}>
-                    {user.role.toUpperCase()}
+          {visitedTabs.ai_coach && (
+            <View style={[styles.tabPane, activeTab !== 'ai_coach' && styles.hiddenTab]}>
+              <View style={styles.placeholderSection}>
+                <View
+                  style={[
+                    styles.placeholderCard,
+                    { backgroundColor: palette.surface, borderColor: palette.border },
+                  ]}>
+                  <Text style={[styles.placeholderEyebrow, { color: BrandColors.orange }]}>
+                    HOKIE SEND COACHING
+                  </Text>
+                  <Text style={[styles.placeholderTitle, { color: palette.text }]}>AI Coach</Text>
+                  <Text style={[styles.placeholderBody, { color: palette.textSecondary }]}>
+                    Get personalized technique tips, body-positioning beta, and training
+                    recommendations tailored to your active climbs.
                   </Text>
                 </View>
-
-                <Text style={[styles.placeholderTitle, { color: palette.text }]}>
-                  {user.name}
-                </Text>
-                <Text style={[styles.profileEmail, { color: palette.textSecondary }]}>
-                  {user.email}
-                </Text>
-
-                <View style={[styles.profileDivider, { backgroundColor: palette.border }]} />
-
-                <Text style={[styles.placeholderBody, { color: palette.textSecondary }]}>
-                  Active Climber ID: #{user.user_id}
-                </Text>
-
-                <Pressable
-                  onPress={onLogout}
-                  style={({ pressed }) => [
-                    styles.signOutButton,
-                    {
-                      borderColor: palette.border,
-                      backgroundColor: pressed ? palette.backgroundElement : 'transparent',
-                    },
-                  ]}>
-                  <Text style={[styles.signOutButtonText, { color: palette.text }]}>
-                    Sign Out
-                  </Text>
-                </Pressable>
               </View>
+            </View>
+          )}
+
+          {visitedTabs.post && (
+            <View style={[styles.tabPane, activeTab !== 'post' && styles.hiddenTab]}>
+              <PostTab
+                routes={routes}
+                onPosted={() => {
+                  setFeedRefreshKey((key) => key + 1);
+                  switchTab('feed');
+                }}
+              />
+            </View>
+          )}
+
+          {visitedTabs.profile && (
+            <View style={[styles.tabPane, activeTab !== 'profile' && styles.hiddenTab]}>
+              <ProfileTab
+                user={user}
+                refreshKey={profileRefreshKey}
+                onLogout={onLogout}
+                onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+              />
             </View>
           )}
         </View>
@@ -830,7 +927,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
               borderTopColor: palette.border,
             },
           ]}>
-          <Pressable onPress={() => setActiveTab('wall')} style={styles.navTabItem}>
+          <Pressable onPress={() => switchTab('wall')} style={styles.navTabItem}>
             <View
               style={[
                 styles.navIconSquare,
@@ -852,7 +949,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             </Text>
           </Pressable>
 
-          <Pressable onPress={() => setActiveTab('feed')} style={styles.navTabItem}>
+          <Pressable onPress={() => switchTab('feed')} style={styles.navTabItem}>
             <View
               style={[
                 styles.navIconSquare,
@@ -874,7 +971,36 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             </Text>
           </Pressable>
 
-          <Pressable onPress={() => setActiveTab('ai_coach')} style={styles.navTabItem}>
+          <Pressable onPress={() => switchTab('post')} style={styles.navTabItem}>
+            <View
+              style={[
+                styles.navIconSquare,
+                styles.navIconPlus,
+                {
+                  borderColor: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
+                },
+              ]}>
+              <Text
+                style={[
+                  styles.navIconPlusText,
+                  { color: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary },
+                ]}>
+                +
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.navTabLabel,
+                {
+                  color: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
+                  fontWeight: activeTab === 'post' ? '700' : '500',
+                },
+              ]}>
+              Post
+            </Text>
+          </Pressable>
+
+          <Pressable onPress={() => switchTab('ai_coach')} style={styles.navTabItem}>
             <View
               style={[
                 styles.navIconCircle,
@@ -896,7 +1022,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             </Text>
           </Pressable>
 
-          <Pressable onPress={() => setActiveTab('profile')} style={styles.navTabItem}>
+          <Pressable onPress={() => switchTab('profile')} style={styles.navTabItem}>
             <View
               style={[
                 styles.navIconSquare,
@@ -919,6 +1045,64 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
           </Pressable>
         </View>
       </SafeAreaView>
+
+      {/* Full-screen overlays (other climbers' profiles, chats). The tabs stay mounted underneath. */}
+      {currentOverlay && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: palette.background }]}>
+          <SafeAreaView style={styles.safeArea}>
+            {currentOverlay.type === 'user' && (
+              <UserProfileView
+                key={`user-${currentOverlay.userId}`}
+                userId={currentOverlay.userId}
+                onBack={popOverlay}
+                onMessage={openDirectMessage}
+                onFollowChange={() => setProfileRefreshKey((key) => key + 1)}
+              />
+            )}
+            {currentOverlay.type === 'chat' && (
+              <ChatThread
+                key={`chat-${currentOverlay.conversationId}`}
+                conversationId={currentOverlay.conversationId}
+                currentUser={user}
+                onBack={() => {
+                  popOverlay();
+                  refreshMessagesBox(messageBox).catch(() => {});
+                }}
+                onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+              />
+            )}
+            {currentOverlay.type === 'post' && (
+              <PostDetailView
+                key={`post-${currentOverlay.postId}`}
+                postId={currentOverlay.postId}
+                onBack={popOverlay}
+                onPostUpdated={setUpdatedFeedPost}
+                onPostDeleted={setDeletedFeedPostId}
+                onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+              />
+            )}
+            {currentOverlay.type === 'messages' && (
+              <View style={styles.overlayFill}>
+                <BackHeader onBack={popOverlay}>
+                  <Text style={[styles.overlayTitle, { color: palette.text }]}>Messages</Text>
+                </BackHeader>
+                <MessagesTab
+                  currentUser={user}
+                  box={messageBox}
+                  onChangeBox={setMessageBox}
+                  inboxConversations={inboxConversations}
+                  requestsConversations={requestsConversations}
+                  requestCount={messageRequestCount}
+                  onRefreshBox={refreshMessagesBox}
+                  onOpenConversation={(conversationId) =>
+                    pushOverlay({ type: 'chat', conversationId })
+                  }
+                />
+              </View>
+            )}
+          </SafeAreaView>
+        </View>
+      )}
     </View>
   );
 }
@@ -929,6 +1113,12 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
+  },
+  tabPane: {
+    flex: 1,
+  },
+  hiddenTab: {
+    display: 'none',
   },
   headerContainer: {
     paddingHorizontal: 20,
@@ -1360,6 +1550,54 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 2,
+  },
+  navIconPlus: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navIconPlusText: {
+    fontSize: 17,
+    fontWeight: '800',
+    lineHeight: 19,
+  },
+  messagesButton: {
+    width: 36,
+    height: 32,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  messagesIcon: {
+    width: 16,
+    height: 14,
+    borderRadius: 7,
+    borderBottomLeftRadius: 2,
+    borderWidth: 2,
+  },
+  overlayFill: {
+    flex: 1,
+  },
+  overlayTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  navBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    backgroundColor: BrandColors.orange,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
   },
   navTabLabel: {
     fontSize: 12,
