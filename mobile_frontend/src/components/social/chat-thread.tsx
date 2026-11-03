@@ -19,6 +19,44 @@ import type { ConversationSummary, DirectMessage, User } from '@/types';
 
 const POLL_INTERVAL_MS = 3000;
 
+function formatMessageDayHeader(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
+function formatMessageDayAndTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const dayPart = date.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+  const timePart = date.toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return `${dayPart} · ${timePart}`;
+}
+
+function isSameCalendarDay(isoA: string, isoB: string): boolean {
+  const a = new Date(isoA);
+  const b = new Date(isoB);
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
 interface ChatThreadProps {
   conversationId: number;
   currentUser: User;
@@ -179,20 +217,53 @@ export function ChatThread({ conversationId, currentUser, onBack, onOpenUser }: 
             </Text>
           ) : undefined
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           const mine = item.sender_id === currentUser.user_id;
+          const prev = index > 0 ? messages[index - 1] : null;
+          const showDayDivider = !prev || !isSameCalendarDay(prev.created_at, item.created_at);
+
           return (
-            <View style={[styles.bubbleRow, mine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
-              <View
-                style={[
-                  styles.bubble,
-                  mine
-                    ? { backgroundColor: BrandColors.maroon }
-                    : { backgroundColor: palette.backgroundElement },
-                ]}>
-                <Text style={[styles.bubbleText, { color: mine ? '#FFFFFF' : palette.text }]}>
-                  {item.body}
-                </Text>
+            <View style={styles.messageGroup}>
+              {showDayDivider && (
+                <View style={styles.dayDividerRow}>
+                  <Text
+                    style={[
+                      styles.dayDividerText,
+                      {
+                        color: palette.textSecondary,
+                        backgroundColor: palette.backgroundElement,
+                      },
+                    ]}>
+                    {formatMessageDayHeader(item.created_at)}
+                  </Text>
+                </View>
+              )}
+              <View style={[styles.bubbleRow, mine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
+                <View
+                  style={[
+                    styles.bubbleColumn,
+                    mine ? styles.bubbleColumnMine : styles.bubbleColumnTheirs,
+                  ]}>
+                  <View
+                    style={[
+                      styles.bubble,
+                      mine
+                        ? { backgroundColor: BrandColors.maroon }
+                        : { backgroundColor: palette.backgroundElement },
+                    ]}>
+                    <Text style={[styles.bubbleText, { color: mine ? '#FFFFFF' : palette.text }]}>
+                      {item.body}
+                    </Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.timestampText,
+                      { color: palette.textSecondary },
+                      mine ? styles.timestampMine : styles.timestampTheirs,
+                    ]}>
+                    {formatMessageDayAndTime(item.created_at)}
+                  </Text>
+                </View>
               </View>
             </View>
           );
@@ -287,8 +358,32 @@ const styles = StyleSheet.create({
   bubbleRowTheirs: {
     justifyContent: 'flex-start',
   },
-  bubble: {
+  messageGroup: {
+    gap: 6,
+  },
+  dayDividerRow: {
+    alignItems: 'center',
+    marginVertical: 6,
+  },
+  dayDividerText: {
+    fontSize: 11,
+    fontWeight: '700',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  bubbleColumn: {
     maxWidth: '80%',
+    gap: 3,
+  },
+  bubbleColumnMine: {
+    alignItems: 'flex-end',
+  },
+  bubbleColumnTheirs: {
+    alignItems: 'flex-start',
+  },
+  bubble: {
     paddingHorizontal: 13,
     paddingVertical: 9,
     borderRadius: 16,
@@ -296,6 +391,16 @@ const styles = StyleSheet.create({
   bubbleText: {
     fontSize: 15,
     lineHeight: 20,
+  },
+  timestampText: {
+    fontSize: 11,
+    paddingHorizontal: 4,
+  },
+  timestampMine: {
+    textAlign: 'right',
+  },
+  timestampTheirs: {
+    textAlign: 'left',
   },
   errorLine: {
     paddingHorizontal: 16,

@@ -54,6 +54,15 @@ export interface LoggedSend {
   route_id: number;
   difficulty: string;
   color: string;
+  wall_section?: string | null;
+}
+
+export interface AiCoachFeedback {
+  id: number;
+  user_id: string;
+  feedback_text: string;
+  climbs_analyzed_count: number;
+  created_at: string;
 }
 
 /** How the current user follows someone: not at all, requested (private account), or approved. */

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Gab3RIUIz4kYisvDtnnuNMqbJNn4g9IfTTwK8M372aJaDMYPBAFBwf6zSA6mHMO
+\restrict bvrXJISwj3cC5hA2ge8h9U6al7RUV6PYVHNhIFKW4eJ59x31rmdKr8v7wc3OLaS
 
 -- Dumped from database version 18.6
 -- Dumped by pg_dump version 18.6
@@ -447,7 +447,6 @@ ALTER TABLE ONLY public.videos ALTER COLUMN video_id SET DEFAULT nextval('public
 -- Data for Name: ai_coach_feedback; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.ai_coach_feedback VALUES (1, 'd757b893-94e7-41df-a995-14184e23f1a5', 'this is feedback!', 5, '2026-11-03 19:46:51.499931+00');
 INSERT INTO public.ai_coach_feedback VALUES (2, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'HokieSend AI Bouldering Coach here!
 
 Awesome work on your recent sends! It''s great to see you consistently pushing into the V4 range.
@@ -470,18 +469,24 @@ Keep up the amazing work, Hokie! Let''s get you crushing those harder problems.'
 -- Data for Name: conversations; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+INSERT INTO public.conversations VALUES (1, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'd757b893-94e7-41df-a995-14184e23f1a5', '51d9653b-e38d-46d2-982f-d14fe6726ed3', false, '2026-11-03 22:10:37.547276+00', '2026-11-03 22:22:33.818819+00');
 
 
 --
 -- Data for Name: follows; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+INSERT INTO public.follows VALUES ('51d9653b-e38d-46d2-982f-d14fe6726ed3', 'd757b893-94e7-41df-a995-14184e23f1a5', 'accepted', '2026-11-03 22:10:01.464803+00');
 
 
 --
 -- Data for Name: messages; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+INSERT INTO public.messages VALUES (1, 1, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'What’s up! Wanna climb soon?', '2026-11-03 22:10:42.391536+00', '2026-11-03 22:11:37.514898+00');
+INSERT INTO public.messages VALUES (2, 1, 'd757b893-94e7-41df-a995-14184e23f1a5', 'Yo yo! I''m down at 4:30?', '2026-11-03 22:11:43.944018+00', '2026-11-03 22:16:15.274656+00');
+INSERT INTO public.messages VALUES (3, 1, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'Let’s go! See you then.', '2026-11-03 22:16:19.205018+00', '2026-11-03 22:18:02.451173+00');
+INSERT INTO public.messages VALUES (4, 1, 'd757b893-94e7-41df-a995-14184e23f1a5', 'Worrrrr', '2026-11-03 22:22:33.818819+00', NULL);
 
 
 --
@@ -494,6 +499,7 @@ Keep up the amazing work, Hokie! Let''s get you crushing those harder problems.'
 -- Data for Name: posts; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+INSERT INTO public.posts VALUES (1, 'd757b893-94e7-41df-a995-14184e23f1a5', 2, 'Wasn’t too bad!', 'public', '2026-11-03 22:24:15.728471+00');
 
 
 --
@@ -518,6 +524,10 @@ INSERT INTO public.sends VALUES (3, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 3, 3
 INSERT INTO public.sends VALUES (4, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 5, 6, 3, '2026-11-03');
 INSERT INTO public.sends VALUES (5, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 2, 4, 4, '2026-11-03');
 INSERT INTO public.sends VALUES (6, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 4, 14, 4, '2026-11-03');
+INSERT INTO public.sends VALUES (7, 'd757b893-94e7-41df-a995-14184e23f1a5', 5, 1, 2, '2026-11-03');
+INSERT INTO public.sends VALUES (8, 'd757b893-94e7-41df-a995-14184e23f1a5', 2, 1, 2, '2026-11-03');
+INSERT INTO public.sends VALUES (9, 'd757b893-94e7-41df-a995-14184e23f1a5', 6, 1, 2, '2026-11-03');
+INSERT INTO public.sends VALUES (10, 'd757b893-94e7-41df-a995-14184e23f1a5', 3, 1, 2, '2026-11-03');
 
 
 --
@@ -538,21 +548,21 @@ INSERT INTO public.users VALUES ('d757b893-94e7-41df-a995-14184e23f1a5', 'test',
 -- Name: ai_coach_feedback_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.ai_coach_feedback_id_seq', 2, true);
+SELECT pg_catalog.setval('public.ai_coach_feedback_id_seq', 3, true);
 
 
 --
 -- Name: conversations_conversation_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.conversations_conversation_id_seq', 1, false);
+SELECT pg_catalog.setval('public.conversations_conversation_id_seq', 1, true);
 
 
 --
 -- Name: messages_message_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.messages_message_id_seq', 1, false);
+SELECT pg_catalog.setval('public.messages_message_id_seq', 4, true);
 
 
 --
@@ -566,7 +576,7 @@ SELECT pg_catalog.setval('public.post_comments_comment_id_seq', 1, false);
 -- Name: posts_post_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.posts_post_id_seq', 1, false);
+SELECT pg_catalog.setval('public.posts_post_id_seq', 1, true);
 
 
 --
@@ -580,7 +590,7 @@ SELECT pg_catalog.setval('public.routes_route_id_seq', 6, true);
 -- Name: sends_send_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.sends_send_id_seq', 6, true);
+SELECT pg_catalog.setval('public.sends_send_id_seq', 10, true);
 
 
 --
@@ -859,5 +869,5 @@ ALTER TABLE ONLY public.posts
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Gab3RIUIz4kYisvDtnnuNMqbJNn4g9IfTTwK8M372aJaDMYPBAFBwf6zSA6mHMO
+\unrestrict bvrXJISwj3cC5hA2ge8h9U6al7RUV6PYVHNhIFKW4eJ59x31rmdKr8v7wc3OLaS
 
