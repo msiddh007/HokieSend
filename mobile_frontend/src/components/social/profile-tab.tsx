@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -44,6 +46,24 @@ export function ProfileTab({ user, refreshKey = 0, onLogout, onOpenUser }: Profi
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const { results, setResults, searching, error: searchError } = useUserSearch(query);
+
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const searchSectionYRef = useRef<number>(0);
+
+  const scrollToSearchSection = useCallback(() => {
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, searchSectionYRef.current - 12),
+        animated: true,
+      });
+    }, 100);
+  }, []);
+
+  useEffect(() => {
+    if (searchFocused && (results.length > 0 || searching || query.trim() !== '')) {
+      scrollToSearchSection();
+    }
+  }, [searchFocused, results.length, searching, query, scrollToSearchSection]);
 
   const loadProfile = useCallback(async () => {
     try {
@@ -97,20 +117,27 @@ export function ProfileTab({ user, refreshKey = 0, onLogout, onOpenUser }: Profi
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={socialStyles.scrollContent}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            loadProfile();
-          }}
-          tintColor={BrandColors.maroon}
-        />
-      }>
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={[
+          socialStyles.scrollContent,
+          searchFocused && styles.scrollContentKeyboardOpen,
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadProfile();
+            }}
+            tintColor={BrandColors.maroon}
+          />
+        }>
       {/* Identity + counts + privacy */}
       <SectionCard>
         <View style={styles.badgeRow}>
@@ -215,53 +242,63 @@ export function ProfileTab({ user, refreshKey = 0, onLogout, onOpenUser }: Profi
       )}
 
       {/* Find climbers */}
-      <SectionCard eyebrow="COMMUNITY" title="Find climbers">
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          onFocus={() => setSearchFocused(true)}
-          onBlur={() => setSearchFocused(false)}
-          placeholder="Search by name or email"
-          placeholderTextColor={palette.textSecondary}
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={[
-            socialStyles.input,
-            {
-              color: palette.text,
-              backgroundColor: palette.inputBg,
-              borderColor: searchFocused ? BrandColors.orange : palette.border,
-            },
-          ]}
-        />
-        {searching && <ActivityIndicator color={BrandColors.maroon} />}
-        {searchError && <Text style={socialStyles.errorText}>{searchError}</Text>}
-        {!searching && query.trim() !== '' && results.length === 0 && !searchError && (
-          <Text style={[socialStyles.mutedText, { color: palette.textSecondary }]}>
-            No climbers found.
-          </Text>
-        )}
-        {results.map((result) => (
-          <UserRow
-            key={result.user_id}
-            user={result}
-            onPress={() => onOpenUser(result.user_id)}
-            right={
-              <FollowButton
-                compact
-                userId={result.user_id}
-                status={result.follow_status ?? 'none'}
-                onChange={(next) => {
-                  setResults((prev) =>
-                    prev.map((u) => (u.user_id === result.user_id ? { ...u, follow_status: next } : u))
-                  );
-                  loadProfile();
-                }}
-              />
-            }
+      <View
+        onLayout={(e) => {
+          searchSectionYRef.current = e.nativeEvent.layout.y;
+        }}>
+        <SectionCard eyebrow="COMMUNITY" title="Find climbers">
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            onFocus={() => {
+              setSearchFocused(true);
+              scrollToSearchSection();
+            }}
+            onBlur={() => setSearchFocused(false)}
+            placeholder="Search by name or email"
+            placeholderTextColor={palette.textSecondary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[
+              socialStyles.input,
+              {
+                color: palette.text,
+                backgroundColor: palette.inputBg,
+                borderColor: searchFocused ? BrandColors.orange : palette.border,
+              },
+            ]}
           />
-        ))}
-      </SectionCard>
+          {searching && <ActivityIndicator color={BrandColors.maroon} />}
+          {searchError && <Text style={socialStyles.errorText}>{searchError}</Text>}
+          {!searching && query.trim() !== '' && results.length === 0 && !searchError && (
+            <Text style={[socialStyles.mutedText, { color: palette.textSecondary }]}>
+              No climbers found.
+            </Text>
+          )}
+          {results.map((result) => (
+            <UserRow
+              key={result.user_id}
+              user={result}
+              onPress={() => onOpenUser(result.user_id)}
+              right={
+                <FollowButton
+                  compact
+                  userId={result.user_id}
+                  status={result.follow_status ?? 'none'}
+                  onChange={(next) => {
+                    setResults((prev) =>
+                      prev.map((u) =>
+                        u.user_id === result.user_id ? { ...u, follow_status: next } : u
+                      )
+                    );
+                    loadProfile();
+                  }}
+                />
+              }
+            />
+          ))}
+        </SectionCard>
+      </View>
 
       <Pressable
         onPress={onLogout}
@@ -274,11 +311,18 @@ export function ProfileTab({ user, refreshKey = 0, onLogout, onOpenUser }: Profi
         ]}>
         <Text style={[styles.signOutButtonText, { color: palette.text }]}>Sign Out</Text>
       </Pressable>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  scrollContentKeyboardOpen: {
+    paddingBottom: 260,
+  },
   badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
