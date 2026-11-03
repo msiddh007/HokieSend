@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -21,15 +21,33 @@ type Scope = 'all' | 'friends';
 
 const PAGE_SIZE = 30;
 
+interface CachedFeed {
+  posts: Post[];
+  hasMore: boolean;
+}
+
+function makeCacheKey(scope: Scope, routeFilter: number | null): string {
+  return `${scope}:${routeFilter ?? 'all'}`;
+}
+
 interface FeedTabProps {
   routes: ClimbRoute[];
   /** Changes whenever a new post is created, to reset filters and reload. */
   refreshKey: number;
+  updatedPost?: Post | null;
+  deletedPostId?: number | null;
   onOpenPost: (postId: number) => void;
   onOpenUser: (userId: string) => void;
 }
 
-export function FeedTab({ routes, refreshKey, onOpenPost, onOpenUser }: FeedTabProps) {
+export function FeedTab({
+  routes,
+  refreshKey,
+  updatedPost,
+  deletedPostId,
+  onOpenPost,
+  onOpenUser,
+}: FeedTabProps) {
   const palette = useTheme();
 
   const [scope, setScope] = useState<Scope>('all');
@@ -41,45 +59,110 @@ export function FeedTab({ routes, refreshKey, onOpenPost, onOpenUser }: FeedTabP
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadFirstPage = useCallback(async () => {
-    try {
-      const res = await api.posts.feed({ scope, routeId: routeFilter });
-      setPosts(res.posts);
-      setHasMore(res.posts.length === PAGE_SIZE);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load the feed.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [scope, routeFilter]);
+  const cacheRef = useRef<Map<string, CachedFeed>>(new Map());
+
+  const loadFirstPage = useCallback(
+    async (
+      targetScope: Scope = scope,
+      targetRoute: number | null = routeFilter,
+      forceRefresh = false
+    ) => {
+      const key = makeCacheKey(targetScope, targetRoute);
+      if (!forceRefresh) {
+        const cached = cacheRef.current.get(key);
+        if (cached) {
+          setPosts(cached.posts);
+          setHasMore(cached.hasMore);
+          setLoading(false);
+          setRefreshing(false);
+          setError(null);
+          return;
+        }
+      }
+
+      try {
+        const res = await api.posts.feed({ scope: targetScope, routeId: targetRoute });
+        const nextHasMore = res.posts.length === PAGE_SIZE;
+        cacheRef.current.set(key, { posts: res.posts, hasMore: nextHasMore });
+        setPosts(res.posts);
+        setHasMore(nextHasMore);
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not load the feed.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [scope, routeFilter]
+  );
 
   useEffect(() => {
-    setLoading(true);
-    loadFirstPage();
-  }, [loadFirstPage]);
+    const key = makeCacheKey(scope, routeFilter);
+    if (!cacheRef.current.has(key)) {
+      setLoading(true);
+    }
+    loadFirstPage(scope, routeFilter, false);
+  }, [scope, routeFilter, loadFirstPage]);
 
-  // after posting, clear the filters so the new post is visible
+  // after posting, clear the cache and filters so the new post is visible
   useEffect(() => {
     if (refreshKey === 0) return;
+    cacheRef.current.clear();
     setScope('all');
     setRouteFilter(null);
-    loadFirstPage();
+    loadFirstPage('all', null, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
+
+  // Sync updated post (e.g. comment count changes from PostDetailView) in-place across cache
+  useEffect(() => {
+    if (!updatedPost) return;
+    setPosts((prev) =>
+      prev.map((p) => (p.post_id === updatedPost.post_id ? updatedPost : p))
+    );
+    cacheRef.current.forEach((entry, key) => {
+      cacheRef.current.set(key, {
+        ...entry,
+        posts: entry.posts.map((p) =>
+          p.post_id === updatedPost.post_id ? updatedPost : p
+        ),
+      });
+    });
+  }, [updatedPost]);
+
+  const removePostFromStateAndCache = useCallback((postId: number) => {
+    setPosts((prev) => prev.filter((p) => p.post_id !== postId));
+    cacheRef.current.forEach((entry, key) => {
+      cacheRef.current.set(key, {
+        ...entry,
+        posts: entry.posts.filter((p) => p.post_id !== postId),
+      });
+    });
+  }, []);
+
+  useEffect(() => {
+    if (deletedPostId == null) return;
+    removePostFromStateAndCache(deletedPostId);
+  }, [deletedPostId, removePostFromStateAndCache]);
 
   const loadMore = async () => {
     if (loadingMore || posts.length === 0) return;
     setLoadingMore(true);
+    const key = makeCacheKey(scope, routeFilter);
     try {
       const res = await api.posts.feed({
         scope,
         routeId: routeFilter,
         before: posts[posts.length - 1].post_id,
       });
-      setPosts((prev) => [...prev, ...res.posts]);
-      setHasMore(res.posts.length === PAGE_SIZE);
+      const nextHasMore = res.posts.length === PAGE_SIZE;
+      setPosts((prev) => {
+        const merged = [...prev, ...res.posts];
+        cacheRef.current.set(key, { posts: merged, hasMore: nextHasMore });
+        return merged;
+      });
+      setHasMore(nextHasMore);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load more posts.');
     } finally {
@@ -96,7 +179,7 @@ export function FeedTab({ routes, refreshKey, onOpenPost, onOpenUser }: FeedTabP
           refreshing={refreshing}
           onRefresh={() => {
             setRefreshing(true);
-            loadFirstPage();
+            loadFirstPage(scope, routeFilter, true);
           }}
           tintColor={BrandColors.maroon}
         />
@@ -159,7 +242,7 @@ export function FeedTab({ routes, refreshKey, onOpenPost, onOpenUser }: FeedTabP
               post={post}
               onOpenPost={onOpenPost}
               onOpenUser={onOpenUser}
-              onDeleted={(postId) => setPosts((prev) => prev.filter((p) => p.post_id !== postId))}
+              onDeleted={removePostFromStateAndCache}
             />
           ))}
           {hasMore && (

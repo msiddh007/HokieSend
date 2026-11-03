@@ -17,7 +17,7 @@ import {
 } from '@/components/bouldering-wall-3d';
 import { ChatThread } from '@/components/social/chat-thread';
 import { FeedTab } from '@/components/social/feed-tab';
-import { MessagesTab } from '@/components/social/messages-tab';
+import { MessagesTab, type MessageBox } from '@/components/social/messages-tab';
 import { PostDetailView } from '@/components/social/post-detail-view';
 import { PostTab } from '@/components/social/post-tab';
 import { ProfileTab } from '@/components/social/profile-tab';
@@ -26,7 +26,13 @@ import { UserProfileView } from '@/components/social/user-profile-view';
 import { resolveHoldColor } from '@/constants/holds';
 import { BrandColors, Colors, Fonts } from '@/constants/theme';
 import { api } from '@/services/api';
-import type { ClimbDifficulty, ClimbRoute, User } from '@/types';
+import type {
+  ClimbDifficulty,
+  ClimbRoute,
+  ConversationSummary,
+  Post,
+  User,
+} from '@/types';
 
 type DashboardTab = 'wall' | 'feed' | 'post' | 'ai_coach' | 'profile';
 
@@ -38,6 +44,7 @@ type Overlay =
   | { type: 'messages' };
 
 const UNREAD_POLL_MS = 15000;
+const MESSAGES_OPEN_POLL_MS = 10000;
 type DifficultyFilter = 'all' | ClimbDifficulty;
 
 const DIFFICULTY_FILTERS: { key: DifficultyFilter; label: string }[] = [
@@ -99,16 +106,38 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
   const isAdmin = user.role.trim().toLowerCase() === 'admin';
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('wall');
+  const [visitedTabs, setVisitedTabs] = useState<Record<DashboardTab, boolean>>({
+    wall: true,
+    feed: false,
+    post: false,
+    ai_coach: false,
+    profile: false,
+  });
+
+  const switchTab = useCallback((tab: DashboardTab) => {
+    setActiveTab(tab);
+    setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+  }, []);
+
   const [routes, setRoutes] = useState<ClimbRoute[]>([]);
   const [loadingRoutes, setLoadingRoutes] = useState<boolean>(true);
   const [routesError, setRoutesError] = useState<string | null>(null);
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyFilter>('all');
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null);
 
-  // Social: overlay stack (other profiles, chats) and the unread badge on the Messages tab
+  // Social: overlay stack (other profiles, chats) and cached messages / badge state
   const [overlays, setOverlays] = useState<Overlay[]>([]);
   const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  const [messageBox, setMessageBox] = useState<MessageBox>('inbox');
+  const [inboxConversations, setInboxConversations] = useState<ConversationSummary[] | null>(null);
+  const [requestsConversations, setRequestsConversations] = useState<ConversationSummary[] | null>(
+    null
+  );
+  const [messageRequestCount, setMessageRequestCount] = useState<number>(0);
   const [feedRefreshKey, setFeedRefreshKey] = useState<number>(0);
+  const [profileRefreshKey, setProfileRefreshKey] = useState<number>(0);
+  const [updatedFeedPost, setUpdatedFeedPost] = useState<Post | null>(null);
+  const [deletedFeedPostId, setDeletedFeedPostId] = useState<number | null>(null);
   const currentOverlay = overlays.length > 0 ? overlays[overlays.length - 1] : null;
 
   const pushOverlay = useCallback((overlay: Overlay) => {
@@ -116,6 +145,17 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
   }, []);
   const popOverlay = useCallback(() => {
     setOverlays((prev) => prev.slice(0, -1));
+  }, []);
+
+  const refreshMessagesBox = useCallback(async (box: MessageBox = 'inbox') => {
+    const res = await api.messages.list(box);
+    setUnreadMessages(res.unread_total);
+    setMessageRequestCount(res.request_count);
+    if (box === 'inbox') {
+      setInboxConversations(res.conversations);
+    } else {
+      setRequestsConversations(res.conversations);
+    }
   }, []);
 
   const openDirectMessage = useCallback(
@@ -126,24 +166,49 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
     [pushOverlay]
   );
 
-  // Keep the Messages badge fresh while the user is elsewhere in the app
+  // Single unified polling loop for messages & unread badge (no duplicate timers)
+  const isMessagesOverlayOpen = currentOverlay?.type === 'messages';
+  const isChatOverlayOpen = currentOverlay?.type === 'chat';
   useEffect(() => {
+    if (isChatOverlayOpen) return;
     let cancelled = false;
-    const refreshUnread = async () => {
+    const targetBox: MessageBox = isMessagesOverlayOpen ? messageBox : 'inbox';
+    const pollMs = isMessagesOverlayOpen ? MESSAGES_OPEN_POLL_MS : UNREAD_POLL_MS;
+
+    const poll = async () => {
       try {
-        const res = await api.messages.list('inbox');
-        if (!cancelled) setUnreadMessages(res.unread_total);
+        const res = await api.messages.list(targetBox);
+        if (cancelled) return;
+        setUnreadMessages(res.unread_total);
+        setMessageRequestCount(res.request_count);
+        if (targetBox === 'inbox') {
+          setInboxConversations(res.conversations);
+        } else {
+          setRequestsConversations(res.conversations);
+        }
       } catch {
-        // badge is best-effort
+        // background poll is best-effort
       }
     };
-    refreshUnread();
-    const timer = setInterval(refreshUnread, UNREAD_POLL_MS);
+
+    // Only fire immediately if we haven't cached this box yet; otherwise wait for interval
+    const hasCachedBox =
+      targetBox === 'inbox' ? inboxConversations !== null : requestsConversations !== null;
+    if (!hasCachedBox) {
+      poll();
+    }
+    const timer = setInterval(poll, pollMs);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [
+    isMessagesOverlayOpen,
+    isChatOverlayOpen,
+    messageBox,
+    inboxConversations,
+    requestsConversations,
+  ]);
 
   // Admin 3D click-to-insert state
   const [adminPlacementMode, setAdminPlacementMode] = useState<boolean>(false);
@@ -273,6 +338,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
         )})!`,
       });
       setShowLogSendBox(false);
+      setProfileRefreshKey((key) => key + 1);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not log send.';
       setSendFeedback({ type: 'error', text: msg });
@@ -364,7 +430,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
 
         {/* Main Tab Content */}
         <View style={styles.mainContent}>
-          {activeTab === 'wall' && (
+          <View style={[styles.tabPane, activeTab !== 'wall' && styles.hiddenTab]}>
             <ScrollView
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}>
@@ -792,52 +858,63 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                 )
               )}
             </ScrollView>
+          </View>
+
+          {visitedTabs.feed && (
+            <View style={[styles.tabPane, activeTab !== 'feed' && styles.hiddenTab]}>
+              <FeedTab
+                routes={routes}
+                refreshKey={feedRefreshKey}
+                updatedPost={updatedFeedPost}
+                deletedPostId={deletedFeedPostId}
+                onOpenPost={(postId) => pushOverlay({ type: 'post', postId })}
+                onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+              />
+            </View>
           )}
 
-          {activeTab === 'feed' && (
-            <FeedTab
-              routes={routes}
-              refreshKey={feedRefreshKey}
-              onOpenPost={(postId) => pushOverlay({ type: 'post', postId })}
-              onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
-            />
-          )}
-
-          {activeTab === 'ai_coach' && (
-            <View style={styles.placeholderSection}>
-              <View
-                style={[
-                  styles.placeholderCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}>
-                <Text style={[styles.placeholderEyebrow, { color: BrandColors.orange }]}>
-                  HOKIE SEND COACHING
-                </Text>
-                <Text style={[styles.placeholderTitle, { color: palette.text }]}>AI Coach</Text>
-                <Text style={[styles.placeholderBody, { color: palette.textSecondary }]}>
-                  Get personalized technique tips, body-positioning beta, and training
-                  recommendations tailored to your active climbs.
-                </Text>
+          {visitedTabs.ai_coach && (
+            <View style={[styles.tabPane, activeTab !== 'ai_coach' && styles.hiddenTab]}>
+              <View style={styles.placeholderSection}>
+                <View
+                  style={[
+                    styles.placeholderCard,
+                    { backgroundColor: palette.surface, borderColor: palette.border },
+                  ]}>
+                  <Text style={[styles.placeholderEyebrow, { color: BrandColors.orange }]}>
+                    HOKIE SEND COACHING
+                  </Text>
+                  <Text style={[styles.placeholderTitle, { color: palette.text }]}>AI Coach</Text>
+                  <Text style={[styles.placeholderBody, { color: palette.textSecondary }]}>
+                    Get personalized technique tips, body-positioning beta, and training
+                    recommendations tailored to your active climbs.
+                  </Text>
+                </View>
               </View>
             </View>
           )}
 
-          {activeTab === 'post' && (
-            <PostTab
-              routes={routes}
-              onPosted={() => {
-                setFeedRefreshKey((key) => key + 1);
-                setActiveTab('feed');
-              }}
-            />
+          {visitedTabs.post && (
+            <View style={[styles.tabPane, activeTab !== 'post' && styles.hiddenTab]}>
+              <PostTab
+                routes={routes}
+                onPosted={() => {
+                  setFeedRefreshKey((key) => key + 1);
+                  switchTab('feed');
+                }}
+              />
+            </View>
           )}
 
-          {activeTab === 'profile' && (
-            <ProfileTab
-              user={user}
-              onLogout={onLogout}
-              onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
-            />
+          {visitedTabs.profile && (
+            <View style={[styles.tabPane, activeTab !== 'profile' && styles.hiddenTab]}>
+              <ProfileTab
+                user={user}
+                refreshKey={profileRefreshKey}
+                onLogout={onLogout}
+                onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
+              />
+            </View>
           )}
         </View>
 
@@ -850,7 +927,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
               borderTopColor: palette.border,
             },
           ]}>
-          <Pressable onPress={() => setActiveTab('wall')} style={styles.navTabItem}>
+          <Pressable onPress={() => switchTab('wall')} style={styles.navTabItem}>
             <View
               style={[
                 styles.navIconSquare,
@@ -872,7 +949,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             </Text>
           </Pressable>
 
-          <Pressable onPress={() => setActiveTab('feed')} style={styles.navTabItem}>
+          <Pressable onPress={() => switchTab('feed')} style={styles.navTabItem}>
             <View
               style={[
                 styles.navIconSquare,
@@ -894,7 +971,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             </Text>
           </Pressable>
 
-          <Pressable onPress={() => setActiveTab('post')} style={styles.navTabItem}>
+          <Pressable onPress={() => switchTab('post')} style={styles.navTabItem}>
             <View
               style={[
                 styles.navIconSquare,
@@ -923,7 +1000,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             </Text>
           </Pressable>
 
-          <Pressable onPress={() => setActiveTab('ai_coach')} style={styles.navTabItem}>
+          <Pressable onPress={() => switchTab('ai_coach')} style={styles.navTabItem}>
             <View
               style={[
                 styles.navIconCircle,
@@ -945,7 +1022,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
             </Text>
           </Pressable>
 
-          <Pressable onPress={() => setActiveTab('profile')} style={styles.navTabItem}>
+          <Pressable onPress={() => switchTab('profile')} style={styles.navTabItem}>
             <View
               style={[
                 styles.navIconSquare,
@@ -979,6 +1056,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                 userId={currentOverlay.userId}
                 onBack={popOverlay}
                 onMessage={openDirectMessage}
+                onFollowChange={() => setProfileRefreshKey((key) => key + 1)}
               />
             )}
             {currentOverlay.type === 'chat' && (
@@ -986,7 +1064,10 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                 key={`chat-${currentOverlay.conversationId}`}
                 conversationId={currentOverlay.conversationId}
                 currentUser={user}
-                onBack={popOverlay}
+                onBack={() => {
+                  popOverlay();
+                  refreshMessagesBox(messageBox).catch(() => {});
+                }}
                 onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
               />
             )}
@@ -994,10 +1075,9 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
               <PostDetailView
                 key={`post-${currentOverlay.postId}`}
                 postId={currentOverlay.postId}
-                onBack={() => {
-                  popOverlay();
-                  setFeedRefreshKey((key) => key + 1);
-                }}
+                onBack={popOverlay}
+                onPostUpdated={setUpdatedFeedPost}
+                onPostDeleted={setDeletedFeedPostId}
                 onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
               />
             )}
@@ -1008,10 +1088,15 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                 </BackHeader>
                 <MessagesTab
                   currentUser={user}
+                  box={messageBox}
+                  onChangeBox={setMessageBox}
+                  inboxConversations={inboxConversations}
+                  requestsConversations={requestsConversations}
+                  requestCount={messageRequestCount}
+                  onRefreshBox={refreshMessagesBox}
                   onOpenConversation={(conversationId) =>
                     pushOverlay({ type: 'chat', conversationId })
                   }
-                  onUnreadChange={setUnreadMessages}
                 />
               </View>
             )}
@@ -1028,6 +1113,12 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
+  },
+  tabPane: {
+    flex: 1,
+  },
+  hiddenTab: {
+    display: 'none',
   },
   headerContainer: {
     paddingHorizontal: 20,

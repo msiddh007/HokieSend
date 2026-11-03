@@ -1,5 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import {
   Avatar,
@@ -15,24 +24,36 @@ import { useTheme } from '@/hooks/use-theme';
 import { api } from '@/services/api';
 import type { ConversationSummary, User } from '@/types';
 
-const INBOX_POLL_MS = 10000;
-
-type Box = 'inbox' | 'requests';
+export type MessageBox = 'inbox' | 'requests';
 
 interface MessagesTabProps {
   currentUser: User;
+  box: MessageBox;
+  onChangeBox: (box: MessageBox) => void;
+  inboxConversations: ConversationSummary[] | null;
+  requestsConversations: ConversationSummary[] | null;
+  requestCount: number;
+  onRefreshBox: (box: MessageBox, force?: boolean) => Promise<void>;
   onOpenConversation: (conversationId: number) => void;
-  /** Called with the unread total whenever the inbox refreshes, for the nav badge. */
-  onUnreadChange: (count: number) => void;
 }
 
-export function MessagesTab({ currentUser, onOpenConversation, onUnreadChange }: MessagesTabProps) {
+export function MessagesTab({
+  currentUser,
+  box,
+  onChangeBox,
+  inboxConversations,
+  requestsConversations,
+  requestCount,
+  onRefreshBox,
+  onOpenConversation,
+}: MessagesTabProps) {
   const palette = useTheme();
 
-  const [box, setBox] = useState<Box>('inbox');
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
-  const [requestCount, setRequestCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const activeList = box === 'inbox' ? inboxConversations : requestsConversations;
+  const loading = activeList === null;
+  const conversations = activeList ?? [];
+
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [composing, setComposing] = useState(false);
@@ -40,26 +61,17 @@ export function MessagesTab({ currentUser, onOpenConversation, onUnreadChange }:
   const { results, searching, error: searchError } = useUserSearch(composing ? query : '');
   const [startingChat, setStartingChat] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.messages.list(box);
-      setConversations(res.conversations);
-      setRequestCount(res.request_count);
-      onUnreadChange(res.unread_total);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load messages.');
-    } finally {
-      setLoading(false);
-    }
-  }, [box, onUnreadChange]);
-
   useEffect(() => {
-    setLoading(true);
-    load();
-    const timer = setInterval(load, INBOX_POLL_MS);
-    return () => clearInterval(timer);
-  }, [load]);
+    const needsLoad =
+      (box === 'inbox' && inboxConversations === null) ||
+      (box === 'requests' &&
+        (requestsConversations === null || requestsConversations.length !== requestCount));
+    if (!needsLoad) return;
+
+    onRefreshBox(box, true).catch((err) => {
+      setError(err instanceof Error ? err.message : 'Could not load messages.');
+    });
+  }, [box, inboxConversations, requestsConversations, requestCount, onRefreshBox]);
 
   const startChat = async (userId: string) => {
     setStartingChat(userId);
@@ -79,16 +91,33 @@ export function MessagesTab({ currentUser, onOpenConversation, onUnreadChange }:
     <ScrollView
       contentContainerStyle={socialStyles.scrollContent}
       keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}>
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={async () => {
+            setRefreshing(true);
+            setError(null);
+            try {
+              await onRefreshBox(box, true);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Could not load messages.');
+            } finally {
+              setRefreshing(false);
+            }
+          }}
+          tintColor={BrandColors.maroon}
+        />
+      }>
       {/* Inbox / Requests toggle + new message */}
       <View style={styles.topRow}>
         <View style={[styles.segmentTrack, { backgroundColor: palette.backgroundElement }]}>
-          {(['inbox', 'requests'] as Box[]).map((key) => {
+          {(['inbox', 'requests'] as MessageBox[]).map((key) => {
             const active = box === key;
             return (
               <Pressable
                 key={key}
-                onPress={() => setBox(key)}
+                onPress={() => onChangeBox(key)}
                 style={[styles.segment, active && { backgroundColor: palette.surface }]}>
                 <Text
                   style={[

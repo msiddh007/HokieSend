@@ -18,10 +18,16 @@ interface UserProfileViewProps {
   userId: string;
   onBack: () => void;
   onMessage: (userId: string) => Promise<void>;
+  onFollowChange?: () => void;
 }
 
 /** Another climber's profile: follow / message actions, and their sends if visible. */
-export function UserProfileView({ userId, onBack, onMessage }: UserProfileViewProps) {
+export function UserProfileView({
+  userId,
+  onBack,
+  onMessage,
+  onFollowChange,
+}: UserProfileViewProps) {
   const palette = useTheme();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +126,10 @@ export function UserProfileView({ userId, onBack, onMessage }: UserProfileViewPr
                     userId={profile.user_id}
                     status={profile.follow_status}
                     followsYou={profile.follows_you}
-                    onChange={() => loadProfile()}
+                    onChange={() => {
+                      loadProfile();
+                      onFollowChange?.();
+                    }}
                   />
                 </View>
                 <Pressable

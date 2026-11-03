@@ -22,10 +22,18 @@ interface PostDetailViewProps {
   postId: number;
   onBack: () => void;
   onOpenUser: (userId: string) => void;
+  onPostUpdated?: (post: Post) => void;
+  onPostDeleted?: (postId: number) => void;
 }
 
 /** A single post with its comments and a box to add one. */
-export function PostDetailView({ postId, onBack, onOpenUser }: PostDetailViewProps) {
+export function PostDetailView({
+  postId,
+  onBack,
+  onOpenUser,
+  onPostUpdated,
+  onPostDeleted,
+}: PostDetailViewProps) {
   const palette = useTheme();
   const [post, setPost] = useState<Post | null>(null);
   const [comments, setComments] = useState<PostComment[]>([]);
@@ -38,11 +46,12 @@ export function PostDetailView({ postId, onBack, onOpenUser }: PostDetailViewPro
       const res = await api.posts.comments(postId);
       setPost(res.post);
       setComments(res.comments);
+      onPostUpdated?.(res.post);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load this post.');
     }
-  }, [postId]);
+  }, [postId, onPostUpdated]);
 
   useEffect(() => {
     load();
@@ -55,7 +64,12 @@ export function PostDetailView({ postId, onBack, onOpenUser }: PostDetailViewPro
     try {
       const res = await api.posts.addComment(postId, body);
       setComments((prev) => [...prev, res.comment]);
-      setPost((prev) => (prev ? { ...prev, comment_count: prev.comment_count + 1 } : prev));
+      setPost((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, comment_count: prev.comment_count + 1 };
+        onPostUpdated?.(updated);
+        return updated;
+      });
       setDraft('');
       setError(null);
     } catch (err) {
@@ -69,7 +83,12 @@ export function PostDetailView({ postId, onBack, onOpenUser }: PostDetailViewPro
     try {
       await api.posts.removeComment(postId, commentId);
       setComments((prev) => prev.filter((c) => c.comment_id !== commentId));
-      setPost((prev) => (prev ? { ...prev, comment_count: Math.max(0, prev.comment_count - 1) } : prev));
+      setPost((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, comment_count: Math.max(0, prev.comment_count - 1) };
+        onPostUpdated?.(updated);
+        return updated;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete the comment.');
     }
@@ -100,7 +119,10 @@ export function PostDetailView({ postId, onBack, onOpenUser }: PostDetailViewPro
               post={post}
               onOpenPost={() => undefined}
               onOpenUser={onOpenUser}
-              onDeleted={onBack}
+              onDeleted={(deletedId) => {
+                onPostDeleted?.(deletedId);
+                onBack();
+              }}
             />
 
             <Text style={[styles.sectionLabel, { color: palette.textSecondary }]}>

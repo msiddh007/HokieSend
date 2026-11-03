@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Switch,
@@ -25,15 +26,17 @@ import type { User, UserProfile, UserSummary } from '@/types';
 
 interface ProfileTabProps {
   user: User;
+  refreshKey?: number;
   onLogout: () => Promise<void>;
   onOpenUser: (userId: string) => void;
 }
 
-export function ProfileTab({ user, onLogout, onOpenUser }: ProfileTabProps) {
+export function ProfileTab({ user, refreshKey = 0, onLogout, onOpenUser }: ProfileTabProps) {
   const palette = useTheme();
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [requests, setRequests] = useState<UserSummary[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [privacyNote, setPrivacyNote] = useState<string | null>(null);
@@ -53,12 +56,14 @@ export function ProfileTab({ user, onLogout, onOpenUser }: ProfileTabProps) {
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Could not load your profile.');
+    } finally {
+      setRefreshing(false);
     }
   }, [user.user_id]);
 
   useEffect(() => {
     loadProfile();
-  }, [loadProfile]);
+  }, [loadProfile, refreshKey]);
 
   const togglePrivacy = async (isPrivate: boolean) => {
     if (!profile) return;
@@ -95,7 +100,17 @@ export function ProfileTab({ user, onLogout, onOpenUser }: ProfileTabProps) {
     <ScrollView
       contentContainerStyle={socialStyles.scrollContent}
       keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}>
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            loadProfile();
+          }}
+          tintColor={BrandColors.maroon}
+        />
+      }>
       {/* Identity + counts + privacy */}
       <SectionCard>
         <View style={styles.badgeRow}>
