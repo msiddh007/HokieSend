@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict bvrXJISwj3cC5hA2ge8h9U6al7RUV6PYVHNhIFKW4eJ59x31rmdKr8v7wc3OLaS
+\restrict 5E5zh2Q3lgXHHydcNGVGJHmz9ANgt54WNwlF3fFTSrB5PfaD420nexHq0WGMmyq
 
 -- Dumped from database version 18.6
 -- Dumped by pg_dump version 18.6
@@ -463,6 +463,22 @@ Awesome work on your recent sends! It''s great to see you consistently pushing i
 2.  **Projecting Strategy:** Keep trying different V4s to solidify the grade. When a V4 feels especially difficult, try breaking it down: identify crux moves, try individual sections, and consider how body position or a different beta might make a difference. Don''t be afraid to hop on a V5 or two just to see what the next level feels like!
 
 Keep up the amazing work, Hokie! Let''s get you crushing those harder problems.', 10, '2026-11-03 20:38:02.384758+00');
+INSERT INTO public.ai_coach_feedback VALUES (4, 'd757b893-94e7-41df-a995-14184e23f1a5', 'HokieSend AI Coach here! Let''s get you ready for your next send.
+
+**Your Strengths:**
+Incredible work! Flashing *every single climb*, especially across different wall sections like the Overhang and Left Slab, shows exceptional efficiency, quick problem-solving, and solid technique. You''re clearly cruising through routes that feel like V2 on your first attempt, regardless of the gym''s specific difficulty label.
+
+**Patterns I Notice:**
+The pattern is clear: V2 is your comfort zone, and you''re consistently executing with precision, sending on your very first try. This indicates you''re ready for more challenge!
+
+**Specific Technique & Training Tips to Level Up:**
+
+1.  **Embrace the V3 Challenge:** You''ve mastered the V2 flash. It''s time to intentionally seek out V3s (and maybe even a V4!). Don''t be discouraged if they don''t go on the first try – that''s where the real learning and strength building happen.
+2.  **Overhang Power & Control:** Since you''re strong on the Overhang, focus on refining your core engagement and flag placement to minimize unnecessary swings. Experiment with hip rotation and precise body positioning to make big moves feel smaller.
+3.  **Slab Footwork Finesse:** For harder slabs, practice quiet, delicate foot placements. Trust your smears and focus on maintaining constant tension through your body to stay balanced on smaller holds. This builds incredible precision.
+4.  **The Redpoint Strategy:** When you encounter a V3 or V4 that doesn''t go immediately, break it down. Work individual sections, identify your ''crux'' (hardest part), rest, visualize, and then re-attempt. This systematic approach is crucial for unlocking higher grades.
+
+Keep up the fantastic work – you''re well on your way to crushing those V3s!', 10, '2026-11-04 16:50:02.189763+00');
 
 
 --
@@ -486,7 +502,7 @@ INSERT INTO public.follows VALUES ('51d9653b-e38d-46d2-982f-d14fe6726ed3', 'd757
 INSERT INTO public.messages VALUES (1, 1, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'What’s up! Wanna climb soon?', '2026-11-03 22:10:42.391536+00', '2026-11-03 22:11:37.514898+00');
 INSERT INTO public.messages VALUES (2, 1, 'd757b893-94e7-41df-a995-14184e23f1a5', 'Yo yo! I''m down at 4:30?', '2026-11-03 22:11:43.944018+00', '2026-11-03 22:16:15.274656+00');
 INSERT INTO public.messages VALUES (3, 1, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'Let’s go! See you then.', '2026-11-03 22:16:19.205018+00', '2026-11-03 22:18:02.451173+00');
-INSERT INTO public.messages VALUES (4, 1, 'd757b893-94e7-41df-a995-14184e23f1a5', 'Worrrrr', '2026-11-03 22:22:33.818819+00', NULL);
+INSERT INTO public.messages VALUES (4, 1, 'd757b893-94e7-41df-a995-14184e23f1a5', 'Worrrrr', '2026-11-03 22:22:33.818819+00', '2026-11-04 15:37:52.332384+00');
 
 
 --
@@ -512,6 +528,7 @@ INSERT INTO public.routes VALUES (3, '2026-10-20', true, 'beginner', 'blue', 0.6
 INSERT INTO public.routes VALUES (4, '2026-10-20', true, 'expert', 'yellow', 0.86, 0.68, 'Right Slab');
 INSERT INTO public.routes VALUES (5, '2026-10-20', true, 'intermediate', 'blue', 0.207, 0.191, 'Left Slab');
 INSERT INTO public.routes VALUES (6, '2026-10-20', true, 'advanced', 'red', 0.489, 0.88, 'Overhang');
+INSERT INTO public.routes VALUES (7, '2026-11-04', true, 'intermediate', 'black', 0.95, 0.82, 'Right Slab');
 
 
 --
@@ -548,7 +565,7 @@ INSERT INTO public.users VALUES ('d757b893-94e7-41df-a995-14184e23f1a5', 'test',
 -- Name: ai_coach_feedback_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.ai_coach_feedback_id_seq', 3, true);
+SELECT pg_catalog.setval('public.ai_coach_feedback_id_seq', 4, true);
 
 
 --
@@ -583,7 +600,7 @@ SELECT pg_catalog.setval('public.posts_post_id_seq', 1, true);
 -- Name: routes_route_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.routes_route_id_seq', 6, true);
+SELECT pg_catalog.setval('public.routes_route_id_seq', 7, true);
 
 
 --
@@ -869,5 +886,5 @@ ALTER TABLE ONLY public.posts
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bvrXJISwj3cC5hA2ge8h9U6al7RUV6PYVHNhIFKW4eJ59x31rmdKr8v7wc3OLaS
+\unrestrict 5E5zh2Q3lgXHHydcNGVGJHmz9ANgt54WNwlF3fFTSrB5PfaD420nexHq0WGMmyq
 
