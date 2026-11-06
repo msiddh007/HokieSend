@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import type {
   ActiveRoutesResponse,
+  AiCoachFeedback,
   AuthResponse,
   ClimbRoute,
   ConversationListResponse,
@@ -12,6 +13,7 @@ import type {
   CreateSendPayload,
   DirectMessage,
   FollowStatus,
+  LoggedSend,
   Post,
   PostComment,
   User,
@@ -361,6 +363,10 @@ export const api = {
   },
   
   sends: {
+    async list(): Promise<{ user_id: string; sends: LoggedSend[] }> {
+      return request<{ user_id: string; sends: LoggedSend[] }>('/sends');
+    },
+
     async create(
       payload: CreateSendPayload
     ): Promise<{ message: string; send?: unknown }> {
@@ -368,6 +374,24 @@ export const api = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  aiCoach: {
+    async getFeedback(): Promise<{ ai_feedback: AiCoachFeedback | null }> {
+      return request<{ ai_feedback: AiCoachFeedback | null }>('/ai/');
+    },
+
+    async generateFeedback(): Promise<{
+      ai_feedback: AiCoachFeedback | null;
+      recent_climbs: LoggedSend[];
+    }> {
+      return request<{
+        ai_feedback: AiCoachFeedback | null;
+        recent_climbs: LoggedSend[];
+      }>('/ai/', {
+        method: 'POST',
       });
     },
   },

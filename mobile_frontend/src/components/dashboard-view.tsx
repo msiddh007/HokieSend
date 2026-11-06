@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AiCoachTab } from '@/components/ai-coach-tab';
 import {
   BoulderingWall3D,
   getWallSurfacePoint,
@@ -357,39 +358,38 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
               HOKIE SEND
             </Text>
             <Text style={[styles.wallTitle, { color: palette.text }]}>Bouldering Wall</Text>
+
+            {activeTab === 'wall' && isAdmin && (
+              <Pressable
+                onPress={() => {
+                  setAdminPlacementMode((prev) => !prev);
+                  setPendingPlacement(null);
+                  setAdminFeedback(null);
+                }}
+                style={[
+                  styles.adminModeButton,
+                  {
+                    backgroundColor: adminPlacementMode
+                      ? BrandColors.orange
+                      : BrandColors.maroonMuted,
+                    borderColor: adminPlacementMode
+                      ? BrandColors.orange
+                      : BrandColors.maroon,
+                  },
+                ]}>
+                <Text
+                  style={[
+                    styles.adminModeButtonText,
+                    { color: adminPlacementMode ? '#FFFFFF' : BrandColors.maroon },
+                  ]}>
+                  {adminPlacementMode ? 'Cancel Place' : '+ Place Climb'}
+                </Text>
+              </Pressable>
+            )}
           </View>
 
           <View style={styles.headerActions}>
-          {activeTab === 'wall' && (
-            <>
-              {isAdmin && (
-                <Pressable
-                  onPress={() => {
-                    setAdminPlacementMode((prev) => !prev);
-                    setPendingPlacement(null);
-                    setAdminFeedback(null);
-                  }}
-                  style={[
-                    styles.adminModeButton,
-                    {
-                      backgroundColor: adminPlacementMode
-                        ? BrandColors.orange
-                        : BrandColors.maroonMuted,
-                      borderColor: adminPlacementMode
-                        ? BrandColors.orange
-                        : BrandColors.maroon,
-                    },
-                  ]}>
-                  <Text
-                    style={[
-                      styles.adminModeButtonText,
-                      { color: adminPlacementMode ? '#FFFFFF' : BrandColors.maroon },
-                    ]}>
-                    {adminPlacementMode ? 'Cancel Place' : '+ Place Climb'}
-                  </Text>
-                </Pressable>
-              )}
-
+            {activeTab === 'wall' && (
               <Pressable
                 onPress={fetchActiveClimbs}
                 hitSlop={8}
@@ -404,27 +404,28 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                   ↻ Sync
                 </Text>
               </Pressable>
-            </>
-          )}
-
-          <Pressable
-            onPress={() => pushOverlay({ type: 'messages' })}
-            hitSlop={8}
-            accessibilityLabel="Messages"
-            style={({ pressed }) => [
-              styles.messagesButton,
-              {
-                borderColor: palette.border,
-                backgroundColor: pressed ? palette.backgroundElement : palette.surface,
-              },
-            ]}>
-            <View style={[styles.messagesIcon, { borderColor: BrandColors.maroon }]} />
-            {unreadMessages > 0 && (
-              <View style={styles.navBadge}>
-                <Text style={styles.navBadgeText}>{unreadMessages > 9 ? '9+' : unreadMessages}</Text>
-              </View>
             )}
-          </Pressable>
+
+            <Pressable
+              onPress={() => pushOverlay({ type: 'messages' })}
+              hitSlop={8}
+              accessibilityLabel="Messages"
+              style={({ pressed }) => [
+                styles.messagesButton,
+                {
+                  borderColor: palette.border,
+                  backgroundColor: pressed ? palette.backgroundElement : palette.surface,
+                },
+              ]}>
+              <View style={[styles.messagesIcon, { borderColor: BrandColors.maroon }]} />
+              {unreadMessages > 0 && (
+                <View style={styles.navBadge}>
+                  <Text style={styles.navBadgeText}>
+                    {unreadMessages > 9 ? '9+' : unreadMessages}
+                  </Text>
+                </View>
+              )}
+            </Pressable>
           </View>
         </View>
 
@@ -875,22 +876,10 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
 
           {visitedTabs.ai_coach && (
             <View style={[styles.tabPane, activeTab !== 'ai_coach' && styles.hiddenTab]}>
-              <View style={styles.placeholderSection}>
-                <View
-                  style={[
-                    styles.placeholderCard,
-                    { backgroundColor: palette.surface, borderColor: palette.border },
-                  ]}>
-                  <Text style={[styles.placeholderEyebrow, { color: BrandColors.orange }]}>
-                    HOKIE SEND COACHING
-                  </Text>
-                  <Text style={[styles.placeholderTitle, { color: palette.text }]}>AI Coach</Text>
-                  <Text style={[styles.placeholderBody, { color: palette.textSecondary }]}>
-                    Get personalized technique tips, body-positioning beta, and training
-                    recommendations tailored to your active climbs.
-                  </Text>
-                </View>
-              </View>
+              <AiCoachTab
+                sendsRefreshKey={profileRefreshKey}
+                onGoToWall={() => switchTab('wall')}
+              />
             </View>
           )}
 
@@ -1126,11 +1115,12 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     borderBottomWidth: 1,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
   },
   headerTextGroup: {
     gap: 2,
+    alignItems: 'flex-start',
   },
   eyebrowTitle: {
     fontSize: 11,
@@ -1146,12 +1136,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    paddingTop: 4,
   },
   adminModeButton: {
+    marginTop: 6,
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 8,
     borderWidth: 1,
+    alignSelf: 'flex-start',
   },
   adminModeButtonText: {
     fontSize: 12,

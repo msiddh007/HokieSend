@@ -22,10 +22,12 @@ def get_user_sends(
                 sends.climbed_date,
                 routes.route_id,
                 routes.difficulty,
-                routes.color
+                routes.color,
+                routes.wall_section
             FROM sends
             JOIN routes ON sends.route_id = routes.route_id
             WHERE sends.user_id = :user_id
+            ORDER BY sends.climbed_date DESC, sends.send_id DESC
         """)
 
         result = db.execute(

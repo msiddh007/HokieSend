@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict gwrcsKt4Wj6r0a8olhU5bhjReq3cL0CxACTz1LqkYHeFKfpuAv4eWn6FdPMK2Ey
+\restrict 27zqYQ8BxZJPunn10Bb3Ffb6kkcmIBrPyTNGuFjFX0jayUe6ldegesf3PDJEFRm
 
 -- Dumped from database version 18.6
 -- Dumped by pg_dump version 18.6
@@ -34,12 +34,14 @@ ALTER TABLE IF EXISTS ONLY public.sends DROP CONSTRAINT IF EXISTS fk_routeid;
 ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_user_b_fkey;
 ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_user_a_fkey;
 ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_initiator_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.ai_coach_feedback DROP CONSTRAINT IF EXISTS ai_coach_feedback_user_id_fkey;
 DROP INDEX IF EXISTS public.idx_posts_user;
 DROP INDEX IF EXISTS public.idx_posts_route;
 DROP INDEX IF EXISTS public.idx_posts_created;
 DROP INDEX IF EXISTS public.idx_post_comments_post;
 DROP INDEX IF EXISTS public.idx_messages_conversation;
 DROP INDEX IF EXISTS public.idx_follows_followee;
+DROP INDEX IF EXISTS public.idx_ai_coach_feedback_user_created;
 ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;
 ALTER TABLE IF EXISTS ONLY public.routes DROP CONSTRAINT IF EXISTS routes_pkey;
 ALTER TABLE IF EXISTS ONLY public.posts DROP CONSTRAINT IF EXISTS posts_pkey;
@@ -50,6 +52,7 @@ ALTER TABLE IF EXISTS ONLY public.messages DROP CONSTRAINT IF EXISTS messages_pk
 ALTER TABLE IF EXISTS ONLY public.follows DROP CONSTRAINT IF EXISTS follows_pkey;
 ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_user_a_user_b_key;
 ALTER TABLE IF EXISTS ONLY public.conversations DROP CONSTRAINT IF EXISTS conversations_pkey;
+ALTER TABLE IF EXISTS ONLY public.ai_coach_feedback DROP CONSTRAINT IF EXISTS ai_coach_feedback_pkey;
 ALTER TABLE IF EXISTS public.videos ALTER COLUMN video_id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.sends ALTER COLUMN send_id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.routes ALTER COLUMN route_id DROP DEFAULT;
@@ -57,6 +60,7 @@ ALTER TABLE IF EXISTS public.posts ALTER COLUMN post_id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.post_comments ALTER COLUMN comment_id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.messages ALTER COLUMN message_id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.conversations ALTER COLUMN conversation_id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ai_coach_feedback ALTER COLUMN id DROP DEFAULT;
 DROP SEQUENCE IF EXISTS public.videos_video_id_seq;
 DROP TABLE IF EXISTS public.videos;
 DROP TABLE IF EXISTS public.users;
@@ -73,9 +77,44 @@ DROP TABLE IF EXISTS public.messages;
 DROP TABLE IF EXISTS public.follows;
 DROP SEQUENCE IF EXISTS public.conversations_conversation_id_seq;
 DROP TABLE IF EXISTS public.conversations;
+DROP SEQUENCE IF EXISTS public.ai_coach_feedback_id_seq;
+DROP TABLE IF EXISTS public.ai_coach_feedback;
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: ai_coach_feedback; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ai_coach_feedback (
+    id integer NOT NULL,
+    user_id uuid NOT NULL,
+    feedback_text text NOT NULL,
+    climbs_analyzed_count integer DEFAULT 5 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: ai_coach_feedback_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ai_coach_feedback_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ai_coach_feedback_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ai_coach_feedback_id_seq OWNED BY public.ai_coach_feedback.id;
+
 
 --
 -- Name: conversations; Type: TABLE; Schema: public; Owner: -
@@ -349,6 +388,13 @@ ALTER SEQUENCE public.videos_video_id_seq OWNED BY public.videos.video_id;
 
 
 --
+-- Name: ai_coach_feedback id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_coach_feedback ALTER COLUMN id SET DEFAULT nextval('public.ai_coach_feedback_id_seq'::regclass);
+
+
+--
 -- Name: conversations conversation_id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -398,21 +444,65 @@ ALTER TABLE ONLY public.videos ALTER COLUMN video_id SET DEFAULT nextval('public
 
 
 --
+-- Data for Name: ai_coach_feedback; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.ai_coach_feedback VALUES (2, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'HokieSend AI Bouldering Coach here!
+
+Awesome work on your recent sends! It''s great to see you consistently pushing into the V4 range.
+
+**Your Strengths:**
+*   **Persistence is Key:** Sending that Yellow V4 slab after 14 attempts shows incredible grit and determination – a vital trait for leveling up!
+*   **Versatile Crushing:** You''re sending V4s on both overhang and slab, demonstrating a well-rounded climbing ability.
+
+**Patterns I''m Noticing:**
+*   You efficiently sent the Orange V4 on the Overhang in just 4 attempts, but the Yellow V4 on Right Slab required more effort at 14 attempts. This is a common indicator of areas to refine.
+
+**Tips to Level Up:**
+1.  **Slab Specifics:** Since the slab V4 took more attempts, focus your next few sessions on mastering slab technique. Really dial in your *footwork precision* – look for the smallest nuances in footholds, practice quiet feet, and trust your smears. Engage your *core* actively to maintain tension and control your center of gravity, especially on balance-intensive moves.
+2.  **Projecting Strategy:** Keep trying different V4s to solidify the grade. When a V4 feels especially difficult, try breaking it down: identify crux moves, try individual sections, and consider how body position or a different beta might make a difference. Don''t be afraid to hop on a V5 or two just to see what the next level feels like!
+
+Keep up the amazing work, Hokie! Let''s get you crushing those harder problems.', 10, '2026-11-03 20:38:02.384758+00');
+INSERT INTO public.ai_coach_feedback VALUES (4, 'd757b893-94e7-41df-a995-14184e23f1a5', 'HokieSend AI Coach here! Let''s get you ready for your next send.
+
+**Your Strengths:**
+Incredible work! Flashing *every single climb*, especially across different wall sections like the Overhang and Left Slab, shows exceptional efficiency, quick problem-solving, and solid technique. You''re clearly cruising through routes that feel like V2 on your first attempt, regardless of the gym''s specific difficulty label.
+
+**Patterns I Notice:**
+The pattern is clear: V2 is your comfort zone, and you''re consistently executing with precision, sending on your very first try. This indicates you''re ready for more challenge!
+
+**Specific Technique & Training Tips to Level Up:**
+
+1.  **Embrace the V3 Challenge:** You''ve mastered the V2 flash. It''s time to intentionally seek out V3s (and maybe even a V4!). Don''t be discouraged if they don''t go on the first try – that''s where the real learning and strength building happen.
+2.  **Overhang Power & Control:** Since you''re strong on the Overhang, focus on refining your core engagement and flag placement to minimize unnecessary swings. Experiment with hip rotation and precise body positioning to make big moves feel smaller.
+3.  **Slab Footwork Finesse:** For harder slabs, practice quiet, delicate foot placements. Trust your smears and focus on maintaining constant tension through your body to stay balanced on smaller holds. This builds incredible precision.
+4.  **The Redpoint Strategy:** When you encounter a V3 or V4 that doesn''t go immediately, break it down. Work individual sections, identify your ''crux'' (hardest part), rest, visualize, and then re-attempt. This systematic approach is crucial for unlocking higher grades.
+
+Keep up the fantastic work – you''re well on your way to crushing those V3s!', 10, '2026-11-04 16:50:02.189763+00');
+
+
+--
 -- Data for Name: conversations; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+INSERT INTO public.conversations VALUES (1, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'd757b893-94e7-41df-a995-14184e23f1a5', '51d9653b-e38d-46d2-982f-d14fe6726ed3', false, '2026-11-03 22:10:37.547276+00', '2026-11-03 22:22:33.818819+00');
 
 
 --
 -- Data for Name: follows; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+INSERT INTO public.follows VALUES ('51d9653b-e38d-46d2-982f-d14fe6726ed3', 'd757b893-94e7-41df-a995-14184e23f1a5', 'accepted', '2026-11-03 22:10:01.464803+00');
 
 
 --
 -- Data for Name: messages; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+INSERT INTO public.messages VALUES (1, 1, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'What’s up! Wanna climb soon?', '2026-11-03 22:10:42.391536+00', '2026-11-03 22:11:37.514898+00');
+INSERT INTO public.messages VALUES (2, 1, 'd757b893-94e7-41df-a995-14184e23f1a5', 'Yo yo! I''m down at 4:30?', '2026-11-03 22:11:43.944018+00', '2026-11-03 22:16:15.274656+00');
+INSERT INTO public.messages VALUES (3, 1, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'Let’s go! See you then.', '2026-11-03 22:16:19.205018+00', '2026-11-03 22:18:02.451173+00');
+INSERT INTO public.messages VALUES (4, 1, 'd757b893-94e7-41df-a995-14184e23f1a5', 'Worrrrr', '2026-11-03 22:22:33.818819+00', '2026-11-04 15:37:52.332384+00');
 
 
 --
@@ -425,6 +515,7 @@ ALTER TABLE ONLY public.videos ALTER COLUMN video_id SET DEFAULT nextval('public
 -- Data for Name: posts; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+INSERT INTO public.posts VALUES (1, 'd757b893-94e7-41df-a995-14184e23f1a5', 2, 'Wasn’t too bad!', 'public', '2026-11-03 22:24:15.728471+00');
 
 
 --
@@ -437,6 +528,7 @@ INSERT INTO public.routes VALUES (3, '2026-10-20', true, 'beginner', 'blue', 0.6
 INSERT INTO public.routes VALUES (4, '2026-10-20', true, 'expert', 'yellow', 0.86, 0.68, 'Right Slab');
 INSERT INTO public.routes VALUES (5, '2026-10-20', true, 'intermediate', 'blue', 0.207, 0.191, 'Left Slab');
 INSERT INTO public.routes VALUES (6, '2026-10-20', true, 'advanced', 'red', 0.489, 0.88, 'Overhang');
+INSERT INTO public.routes VALUES (7, '2026-11-04', true, 'intermediate', 'black', 0.95, 0.82, 'Right Slab');
 
 
 --
@@ -444,6 +536,15 @@ INSERT INTO public.routes VALUES (6, '2026-10-20', true, 'advanced', 'red', 0.48
 --
 
 INSERT INTO public.sends VALUES (1, 'd757b893-94e7-41df-a995-14184e23f1a5', 1, 1, 2, '2026-10-20');
+INSERT INTO public.sends VALUES (2, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 1, 4, 1, '2026-11-03');
+INSERT INTO public.sends VALUES (3, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 3, 3, 2, '2026-11-03');
+INSERT INTO public.sends VALUES (4, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 5, 6, 3, '2026-11-03');
+INSERT INTO public.sends VALUES (5, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 2, 4, 4, '2026-11-03');
+INSERT INTO public.sends VALUES (6, '51d9653b-e38d-46d2-982f-d14fe6726ed3', 4, 14, 4, '2026-11-03');
+INSERT INTO public.sends VALUES (7, 'd757b893-94e7-41df-a995-14184e23f1a5', 5, 1, 2, '2026-11-03');
+INSERT INTO public.sends VALUES (8, 'd757b893-94e7-41df-a995-14184e23f1a5', 2, 1, 2, '2026-11-03');
+INSERT INTO public.sends VALUES (9, 'd757b893-94e7-41df-a995-14184e23f1a5', 6, 1, 2, '2026-11-03');
+INSERT INTO public.sends VALUES (10, 'd757b893-94e7-41df-a995-14184e23f1a5', 3, 1, 2, '2026-11-03');
 
 
 --
@@ -461,17 +562,24 @@ INSERT INTO public.users VALUES ('d757b893-94e7-41df-a995-14184e23f1a5', 'test',
 
 
 --
+-- Name: ai_coach_feedback_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.ai_coach_feedback_id_seq', 4, true);
+
+
+--
 -- Name: conversations_conversation_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.conversations_conversation_id_seq', 1, false);
+SELECT pg_catalog.setval('public.conversations_conversation_id_seq', 1, true);
 
 
 --
 -- Name: messages_message_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.messages_message_id_seq', 1, false);
+SELECT pg_catalog.setval('public.messages_message_id_seq', 4, true);
 
 
 --
@@ -485,21 +593,21 @@ SELECT pg_catalog.setval('public.post_comments_comment_id_seq', 1, false);
 -- Name: posts_post_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.posts_post_id_seq', 1, false);
+SELECT pg_catalog.setval('public.posts_post_id_seq', 1, true);
 
 
 --
 -- Name: routes_route_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.routes_route_id_seq', 6, true);
+SELECT pg_catalog.setval('public.routes_route_id_seq', 7, true);
 
 
 --
 -- Name: sends_send_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.sends_send_id_seq', 1, true);
+SELECT pg_catalog.setval('public.sends_send_id_seq', 11, true);
 
 
 --
@@ -507,6 +615,14 @@ SELECT pg_catalog.setval('public.sends_send_id_seq', 1, true);
 --
 
 SELECT pg_catalog.setval('public.videos_video_id_seq', 1, false);
+
+
+--
+-- Name: ai_coach_feedback ai_coach_feedback_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_coach_feedback
+    ADD CONSTRAINT ai_coach_feedback_pkey PRIMARY KEY (id);
 
 
 --
@@ -590,6 +706,13 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: idx_ai_coach_feedback_user_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ai_coach_feedback_user_created ON public.ai_coach_feedback USING btree (user_id, created_at DESC);
+
+
+--
 -- Name: idx_follows_followee; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -629,6 +752,14 @@ CREATE INDEX idx_posts_route ON public.posts USING btree (route_id, post_id DESC
 --
 
 CREATE INDEX idx_posts_user ON public.posts USING btree (user_id, post_id DESC);
+
+
+--
+-- Name: ai_coach_feedback ai_coach_feedback_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_coach_feedback
+    ADD CONSTRAINT ai_coach_feedback_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id) ON DELETE CASCADE;
 
 
 --
@@ -755,5 +886,5 @@ ALTER TABLE ONLY public.posts
 -- PostgreSQL database dump complete
 --
 
-\unrestrict gwrcsKt4Wj6r0a8olhU5bhjReq3cL0CxACTz1LqkYHeFKfpuAv4eWn6FdPMK2Ey
+\unrestrict 27zqYQ8BxZJPunn10Bb3Ffb6kkcmIBrPyTNGuFjFX0jayUe6ldegesf3PDJEFRm
 
