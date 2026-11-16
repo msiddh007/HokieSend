@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 27zqYQ8BxZJPunn10Bb3Ffb6kkcmIBrPyTNGuFjFX0jayUe6ldegesf3PDJEFRm
+\restrict V4ljzYfvzPbfLKDDndDsgfHworBCOTY5eqwpgta8fE8TO30xPxEsvulMaz27TyS
 
 -- Dumped from database version 18.6
 -- Dumped by pg_dump version 18.6
@@ -479,6 +479,23 @@ The pattern is clear: V2 is your comfort zone, and you''re consistently executin
 4.  **The Redpoint Strategy:** When you encounter a V3 or V4 that doesn''t go immediately, break it down. Work individual sections, identify your ''crux'' (hardest part), rest, visualize, and then re-attempt. This systematic approach is crucial for unlocking higher grades.
 
 Keep up the fantastic work – you''re well on your way to crushing those V3s!', 10, '2026-11-04 16:50:02.189763+00');
+INSERT INTO public.ai_coach_feedback VALUES (5, 'd757b893-94e7-41df-a995-14184e23f1a5', 'Hey Hokie Climber, incredible sending lately! Your log shows you''re crushing it on the Venture Out wall.
+
+**Strengths:**
+*   **V2 Master:** You''re consistently flashing (sending in 1 attempt) routes that feel like V2, regardless of their official grade or wall section. This shows fantastic route reading and a solid V2 foundation!
+*   **Versatile:** You''re comfortable sending on Overhangs, Right Slab, and Left Slab, demonstrating adaptability across different climbing styles.
+
+**Patterns & Next Steps:**
+*   **Breakthrough Grade:** The ''Red (advanced) felt like V4'' on the Overhang, which took 4 attempts, is your prime indicator! This is where you''re truly pushing your limits and growing beyond your consistent V2 sends.
+*   **Overhang Power:** That V4 project on the Overhang highlights that steeper terrain and dynamic movement might be your next big area for growth.
+
+**Level Up Tips:**
+1.  **Embrace the Project:** Actively seek out and dedicate time to problems that feel like V3-V4, especially on the Overhang. Don''t shy away from multiple attempts; that''s where the biggest gains are made!
+2.  **Core for Control:** On steeper climbs, consciously engage your core on every move. This will help you keep your feet on, generate power, and control swings, crucial for linking V4+ sequences.
+3.  **Dynamic Movement:** Practice powerful deadpoints and small dynos. Building this explosive strength will help you reach further and move more efficiently through challenging sections.
+4.  **Advanced Footwork:** Experiment with heel hooks and toe hooks on overhangs. These techniques can give your arms a break and help you maintain tension and control on steep problems.
+
+Keep that momentum going – your V3/V4 sends are right there! Go Hokies!', 15, '2026-11-16 21:23:42.592304+00');
 
 
 --
@@ -493,6 +510,7 @@ INSERT INTO public.conversations VALUES (1, '51d9653b-e38d-46d2-982f-d14fe6726ed
 --
 
 INSERT INTO public.follows VALUES ('51d9653b-e38d-46d2-982f-d14fe6726ed3', 'd757b893-94e7-41df-a995-14184e23f1a5', 'accepted', '2026-11-03 22:10:01.464803+00');
+INSERT INTO public.follows VALUES ('d757b893-94e7-41df-a995-14184e23f1a5', '51d9653b-e38d-46d2-982f-d14fe6726ed3', 'accepted', '2026-11-16 21:39:56.02761+00');
 
 
 --
@@ -509,6 +527,7 @@ INSERT INTO public.messages VALUES (4, 1, 'd757b893-94e7-41df-a995-14184e23f1a5'
 -- Data for Name: post_comments; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+INSERT INTO public.post_comments VALUES (1, 1, 'd757b893-94e7-41df-a995-14184e23f1a5', 'That’s sick! Good work', '2026-11-16 20:49:18.261536+00');
 
 
 --
@@ -529,6 +548,12 @@ INSERT INTO public.routes VALUES (4, '2026-10-20', true, 'expert', 'yellow', 0.8
 INSERT INTO public.routes VALUES (5, '2026-10-20', true, 'intermediate', 'blue', 0.207, 0.191, 'Left Slab');
 INSERT INTO public.routes VALUES (6, '2026-10-20', true, 'advanced', 'red', 0.489, 0.88, 'Overhang');
 INSERT INTO public.routes VALUES (7, '2026-11-04', true, 'intermediate', 'black', 0.95, 0.82, 'Right Slab');
+INSERT INTO public.routes VALUES (8, '2026-11-16', true, 'beginner', 'pink', 0.41, 0.875, 'Overhang');
+INSERT INTO public.routes VALUES (9, '2026-11-16', true, 'intermediate', 'red', 0.329, 0.871, 'Overhang');
+INSERT INTO public.routes VALUES (10, '2026-11-16', true, 'advanced', 'pink', 0.726, 0.795, 'Overhang');
+INSERT INTO public.routes VALUES (11, '2026-11-16', true, 'advanced', 'yellow', 0.813, 0.705, 'Right Slab');
+INSERT INTO public.routes VALUES (12, '2026-11-16', true, 'advanced', 'red', 0.56, 0.88, 'Overhang');
+INSERT INTO public.routes VALUES (13, '2026-11-16', true, 'advanced', 'purple', 0.345, 0.878, 'Overhang');
 
 
 --
@@ -545,6 +570,11 @@ INSERT INTO public.sends VALUES (7, 'd757b893-94e7-41df-a995-14184e23f1a5', 5, 1
 INSERT INTO public.sends VALUES (8, 'd757b893-94e7-41df-a995-14184e23f1a5', 2, 1, 2, '2026-11-03');
 INSERT INTO public.sends VALUES (9, 'd757b893-94e7-41df-a995-14184e23f1a5', 6, 1, 2, '2026-11-03');
 INSERT INTO public.sends VALUES (10, 'd757b893-94e7-41df-a995-14184e23f1a5', 3, 1, 2, '2026-11-03');
+INSERT INTO public.sends VALUES (12, 'd757b893-94e7-41df-a995-14184e23f1a5', 12, 4, 4, '2026-11-16');
+INSERT INTO public.sends VALUES (13, 'd757b893-94e7-41df-a995-14184e23f1a5', 11, 1, 2, '2026-11-16');
+INSERT INTO public.sends VALUES (14, 'd757b893-94e7-41df-a995-14184e23f1a5', 4, 1, 2, '2026-11-16');
+INSERT INTO public.sends VALUES (15, 'd757b893-94e7-41df-a995-14184e23f1a5', 7, 1, 2, '2026-11-16');
+INSERT INTO public.sends VALUES (16, 'd757b893-94e7-41df-a995-14184e23f1a5', 8, 1, 2, '2026-11-16');
 
 
 --
@@ -565,7 +595,7 @@ INSERT INTO public.users VALUES ('d757b893-94e7-41df-a995-14184e23f1a5', 'test',
 -- Name: ai_coach_feedback_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.ai_coach_feedback_id_seq', 4, true);
+SELECT pg_catalog.setval('public.ai_coach_feedback_id_seq', 5, true);
 
 
 --
@@ -586,7 +616,7 @@ SELECT pg_catalog.setval('public.messages_message_id_seq', 4, true);
 -- Name: post_comments_comment_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.post_comments_comment_id_seq', 1, false);
+SELECT pg_catalog.setval('public.post_comments_comment_id_seq', 1, true);
 
 
 --
@@ -600,14 +630,14 @@ SELECT pg_catalog.setval('public.posts_post_id_seq', 1, true);
 -- Name: routes_route_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.routes_route_id_seq', 7, true);
+SELECT pg_catalog.setval('public.routes_route_id_seq', 13, true);
 
 
 --
 -- Name: sends_send_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.sends_send_id_seq', 11, true);
+SELECT pg_catalog.setval('public.sends_send_id_seq', 16, true);
 
 
 --
@@ -886,5 +916,5 @@ ALTER TABLE ONLY public.posts
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 27zqYQ8BxZJPunn10Bb3Ffb6kkcmIBrPyTNGuFjFX0jayUe6ldegesf3PDJEFRm
+\unrestrict V4ljzYfvzPbfLKDDndDsgfHworBCOTY5eqwpgta8fE8TO30xPxEsvulMaz27TyS
 

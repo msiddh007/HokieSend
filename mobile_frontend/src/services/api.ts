@@ -30,6 +30,16 @@ function resolveApiBaseUrl(): string {
     return process.env.EXPO_PUBLIC_API_URL.replace(/\/$/, '');
   }
 
+  // On web/PWA: if accessed from a phone or remote host, route through the current origin
+  // (proxied by Metro in dev or reverse-proxy/Ingress on the VT cluster)
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const { hostname, origin } = window.location;
+    if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
+      return origin;
+    }
+    return 'http://localhost:8000';
+  }
+
   // On physical devices or Expo Go, extract the dev machine's host from Expo Constants
   const hostUri = Constants.expoConfig?.hostUri;
   if (hostUri && Platform.OS !== 'web') {

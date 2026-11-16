@@ -334,9 +334,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
       });
       setSendFeedback({
         type: 'success',
-        text: `Logged send for #${selectedRoute.route_id} (${capitalize(
-          selectedRoute.color
-        )})!`,
+        text: `Successfully logged send!`,
       });
       setShowLogSendBox(false);
       setProfileRefreshKey((key) => key + 1);
@@ -596,7 +594,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                         <View>
                           <Text style={[styles.selectedClimbName, { color: palette.text }]}>
                             {difficultyToVGrade(selectedRoute.difficulty)}{' '}
-                            {capitalize(selectedRoute.color)} Climb #{selectedRoute.route_id}
+                            {capitalize(selectedRoute.color)} 
                           </Text>
                           <Text
                             style={[
@@ -826,7 +824,6 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                         <View style={styles.climbRowTextContent}>
                           <Text style={[styles.climbRowTitle, { color: palette.text }]}>
                             {difficultyToVGrade(route.difficulty)} {capitalize(route.color)}{' '}
-                            Climb #{route.route_id}
                           </Text>
                           <Text
                             style={[styles.climbRowSubtitle, { color: palette.textSecondary }]}>

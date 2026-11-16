@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "mobile_frontend",
-    "slug": "mobile_frontend",
+    "name": "HokieSend",
+    "slug": "hokiesend",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "mobilefrontend",
+    "scheme": "hokiesend",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
@@ -20,8 +20,14 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "output": "server",
-      "favicon": "./assets/images/favicon.png"
+      "output": "single",
+      "favicon": "./assets/images/favicon.png",
+      "name": "HokieSend",
+      "shortName": "HokieSend",
+      "themeColor": "#861F41",
+      "backgroundColor": "#1B1617",
+      "display": "standalone",
+      "orientation": "portrait"
     },
     "plugins": [
       "expo-router",
