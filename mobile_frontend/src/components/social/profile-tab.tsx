@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 
+import { ClimbAnalyticsCard } from '@/components/social/climb-analytics-card';
 import {
   Avatar,
   FollowButton,
@@ -205,6 +206,9 @@ export function ProfileTab({ user, refreshKey = 0, onLogout, onOpenUser }: Profi
         )}
         {loadError && <Text style={socialStyles.errorText}>{loadError}</Text>}
       </SectionCard>
+
+      {/* Climb Activity, Difficulty Breakdown & Progression Analytics */}
+      <ClimbAnalyticsCard sends={profile?.sends} />
 
       {/* Pending follow requests (private accounts) */}
       {requests.length > 0 && (

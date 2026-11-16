@@ -1,0 +1,25 @@
+{
+  "short_name": "HokieSend",
+  "name": "HokieSend — Venture Out Bouldering",
+  "description": "Virginia Tech Venture Out bouldering wall routes, send tracking, AI coach, and community.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#861F41",
+  "background_color": "#1B1617",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { ClimbAnalyticsCard } from '@/components/social/climb-analytics-card';
 import {
   Avatar,
   BackHeader,
@@ -149,7 +150,9 @@ export function UserProfileView({
           </SectionCard>
 
           {profile.can_view ? (
-            <SectionCard eyebrow="LOGGED SENDS" title="Recent sends">
+            <>
+              <ClimbAnalyticsCard sends={profile.sends} />
+              <SectionCard eyebrow="LOGGED SENDS" title="Recent sends">
               {profile.sends && profile.sends.length > 0 ? (
                 profile.sends.map((send) => (
                   <View key={send.send_id} style={[styles.sendRow, { borderColor: palette.border }]}>
@@ -179,7 +182,8 @@ export function UserProfileView({
                   No sends logged yet.
                 </Text>
               )}
-            </SectionCard>
+              </SectionCard>
+            </>
           ) : (
             <SectionCard>
               <View style={styles.lockedBlock}>
