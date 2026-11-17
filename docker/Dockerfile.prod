@@ -1,0 +1,47 @@
+# ============================================================================
+# Stage 1: Build Expo Web / PWA static bundle
+# ============================================================================
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /app/mobile_frontend
+
+# Install dependencies first for layer caching
+COPY mobile_frontend/package.json mobile_frontend/package-lock.json ./
+RUN npm ci
+
+# Copy frontend source and export static PWA build into /app/mobile_frontend/dist
+COPY mobile_frontend/ ./
+RUN npx expo export --platform web
+
+# ============================================================================
+# Stage 2: FastAPI Backend + Static PWA Server
+# ============================================================================
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /hokiesend_backend
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    curl \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt ./
+RUN pip install --upgrade pip && \
+    pip install -r requirements.txt
+
+# Copy backend source and database initialization dump
+COPY backend/ ./backend/
+COPY db/init/schema_dump.sql ./db/init/schema_dump.sql
+
+# Copy compiled PWA static files from Stage 1
+COPY --from=frontend-builder /app/mobile_frontend/dist ./mobile_frontend/dist
+
+EXPOSE 8000
+
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

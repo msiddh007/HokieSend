@@ -41,3 +41,27 @@ db-save:
 .PHONY: db-load
 db-load:
 	docker compose exec -T db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' < db/init/schema_dump.sql
+
+# Export static PWA web bundle into mobile_frontend/dist
+.PHONY: pwa-export
+pwa-export:
+	cd mobile_frontend && npx expo export --platform web
+
+# Build production amd64 image (FastAPI + bundled PWA) for cloud.cs.vt.edu
+IMAGE_REPO ?= container.cs.vt.edu/ryanlee05/hokiesend:latest
+.PHONY: build-prod
+build-prod:
+	docker buildx build --platform linux/amd64 -f docker/Dockerfile.prod -t $(IMAGE_REPO) --push .
+
+# Upload local .env variables into the cloud.cs.vt.edu Kubernetes Secret
+K8S_NAMESPACE ?= hokiesend
+.PHONY: k8s-secrets
+k8s-secrets:
+	kubectl create secret generic hokiesend-secrets -n $(K8S_NAMESPACE) --from-env-file=.env --dry-run=client -o yaml | kubectl apply -n $(K8S_NAMESPACE) -f -
+
+# Deploy or update manifests on cloud.cs.vt.edu Kubernetes cluster
+.PHONY: k8s-deploy
+k8s-deploy: k8s-secrets
+	kubectl apply -n $(K8S_NAMESPACE) -f k8s/postgres.yaml
+	kubectl apply -n $(K8S_NAMESPACE) -f k8s/hokiesend-app.yaml
+	kubectl rollout restart deployment/hokiesend-app -n $(K8S_NAMESPACE)
