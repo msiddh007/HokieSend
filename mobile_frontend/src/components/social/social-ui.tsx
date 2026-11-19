@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BrandColors, Fonts } from '@/constants/theme';
+import { useResponsive } from '@/hooks/use-responsive';
 import { useTheme } from '@/hooks/use-theme';
 import { api } from '@/services/api';
 import type { FollowStatus, UserSummary } from '@/types';
@@ -160,8 +161,13 @@ export function SectionCard({
   children: React.ReactNode;
 }) {
   const palette = useTheme();
+  const { cardPadding } = useResponsive();
   return (
-    <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: palette.surface, borderColor: palette.border, padding: cardPadding },
+      ]}>
       {eyebrow ? <Text style={styles.cardEyebrow}>{eyebrow}</Text> : null}
       {title ? <Text style={[styles.cardTitle, { color: palette.text }]}>{title}</Text> : null}
       {children}
@@ -178,19 +184,22 @@ export function BackHeader({
   children?: React.ReactNode;
 }) {
   const palette = useTheme();
+  const { horizontalPadding } = useResponsive();
   return (
-    <View style={[styles.backHeader, { borderBottomColor: palette.border }]}>
-      <Pressable onPress={onBack} hitSlop={10} style={styles.backButton}>
-        <Text style={[styles.backButtonText, { color: BrandColors.maroon }]}>‹ Back</Text>
-      </Pressable>
-      <View style={styles.backHeaderContent}>{children}</View>
+    <View style={[styles.backHeaderOuter, { borderBottomColor: palette.border }]}>
+      <View style={[styles.backHeader, { paddingHorizontal: horizontalPadding }]}>
+        <Pressable onPress={onBack} hitSlop={10} style={styles.backButton}>
+          <Text style={[styles.backButtonText, { color: BrandColors.maroon }]}>‹ Back</Text>
+        </Pressable>
+        <View style={styles.backHeaderContent}>{children}</View>
+      </View>
     </View>
   );
 }
 
 export const socialStyles = StyleSheet.create({
   scrollContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 28,
     gap: 16,
@@ -212,7 +221,7 @@ export const socialStyles = StyleSheet.create({
     borderWidth: 1.5,
     borderRadius: 9,
     paddingHorizontal: 14,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '500',
   },
   smallButton: {
@@ -281,6 +290,7 @@ const styles = StyleSheet.create({
   },
   userRowText: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   userRowNameLine: {
@@ -313,16 +323,23 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '800',
   },
+  backHeaderOuter: {
+    borderBottomWidth: 1,
+    width: '100%',
+  },
   backHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderBottomWidth: 1,
+    maxWidth: 540,
+    width: '100%',
+    alignSelf: 'center',
   },
   backButton: {
     paddingVertical: 4,
+    flexShrink: 0,
   },
   backButtonText: {
     fontSize: 15,
@@ -330,6 +347,7 @@ const styles = StyleSheet.create({
   },
   backHeaderContent: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,

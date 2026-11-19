@@ -59,9 +59,21 @@ K8S_NAMESPACE ?= hokiesend
 k8s-secrets:
 	kubectl create secret generic hokiesend-secrets -n $(K8S_NAMESPACE) --from-env-file=.env --dry-run=client -o yaml | kubectl apply -n $(K8S_NAMESPACE) -f -
 
-# Deploy or update manifests on cloud.cs.vt.edu Kubernetes cluster
+# Deploy or update ALL manifests on cloud.cs.vt.edu (first-time setup or secret/YAML changes)
 .PHONY: k8s-deploy
 k8s-deploy: k8s-secrets
 	kubectl apply -n $(K8S_NAMESPACE) -f k8s/postgres.yaml
 	kubectl apply -n $(K8S_NAMESPACE) -f k8s/hokiesend-app.yaml
 	kubectl rollout restart deployment/hokiesend-app -n $(K8S_NAMESPACE)
+
+# Safe app-only update: rebuilds/pushes app image and restarts hokiesend-app WITHOUT touching Postgres or PVC
+.PHONY: k8s-update
+k8s-update: build-prod
+	kubectl apply -n $(K8S_NAMESPACE) -f k8s/hokiesend-app.yaml
+	kubectl rollout restart deployment/hokiesend-app -n $(K8S_NAMESPACE)
+	kubectl rollout status deployment/hokiesend-app -n $(K8S_NAMESPACE)
+
+# Back up the live cloud.cs.vt.edu PostgreSQL database into db/init/schema_dump.sql
+.PHONY: k8s-db-backup
+k8s-db-backup:
+	kubectl exec -n $(K8S_NAMESPACE) deployment/hokiesend-db -- sh -c 'pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --clean --if-exists --no-owner --inserts' > db/init/schema_dump.sql

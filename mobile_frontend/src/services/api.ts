@@ -14,6 +14,7 @@ import type {
   DirectMessage,
   FollowStatus,
   LoggedSend,
+  NotificationListResponse,
   Post,
   PostComment,
   User,
@@ -224,7 +225,7 @@ function parseErrorDetail(detail: unknown): string {
 
 let refreshPromise: Promise<AuthResponse | null> | null = null;
 
-async function attemptTokenRefresh(): Promise<AuthResponse | null> {
+export async function attemptTokenRefresh(): Promise<AuthResponse | null> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) return null;
 
@@ -503,9 +504,57 @@ export const api = {
       );
     },
 
+    async markRead(conversationId: number): Promise<{ message: string }> {
+      return request<{ message: string }>(
+        `/messages/conversations/${conversationId}/read`,
+        { method: 'POST' }
+      );
+    },
+
     async remove(conversationId: number): Promise<{ message: string }> {
       return request<{ message: string }>(`/messages/conversations/${conversationId}`, {
         method: 'DELETE',
+      });
+    },
+  },
+
+  notifications: {
+    async list(limit = 40): Promise<NotificationListResponse> {
+      return request<NotificationListResponse>(`/notifications?limit=${limit}`);
+    },
+
+    async markRead(notificationId: number): Promise<{ message: string }> {
+      return request<{ message: string }>(`/notifications/${notificationId}/read`, {
+        method: 'POST',
+      });
+    },
+
+    async markAllRead(): Promise<{ message: string }> {
+      return request<{ message: string }>('/notifications/read-all', {
+        method: 'POST',
+      });
+    },
+
+    async getVapidPublicKey(): Promise<{ public_key: string }> {
+      return request<{ public_key: string }>('/notifications/vapid-public-key');
+    },
+
+    async subscribePush(payload: {
+      endpoint: string;
+      keys: { p256dh: string; auth: string };
+    }): Promise<{ message: string }> {
+      return request<{ message: string }>('/notifications/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    },
+
+    async unsubscribePush(endpoint: string): Promise<{ message: string }> {
+      return request<{ message: string }>('/notifications/push/subscribe', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint }),
       });
     },
   },

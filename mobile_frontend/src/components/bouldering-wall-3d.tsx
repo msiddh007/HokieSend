@@ -25,6 +25,7 @@ const ExpoHaptics =
     : null;
 
 import { BrandColors, Fonts } from '@/constants/theme';
+import { useResponsive } from '@/hooks/use-responsive';
 import type { ClimbRoute } from '@/types';
 
 export interface WallPlacementPoint {
@@ -376,12 +377,18 @@ export function BoulderingWall3D({
   resolveHoldColor,
   isDark,
 }: BoulderingWall3DProps) {
-  const [viewportSize, setViewportSize] = useState({ width: 320, height: 230 });
+  const { isCompact, isShort } = useResponsive();
+  const glHeight = isShort ? 200 : isCompact ? 215 : 235;
+
+  const [viewportSize, setViewportSize] = useState({ width: 320, height: glHeight });
   const [cameraAngles, setCameraAngles] = useState({ yaw: 0, pitch: 0.06 });
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [dragMode, setDragMode] = useState<'rotate' | 'pan'>('rotate');
 
   const webCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const webRendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const nativeRendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const nativeAnimIdRef = useRef<number | null>(null);
 
   // Mutable refs accessed inside Three.js render loop & raycaster
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -427,7 +434,11 @@ export function BoulderingWall3D({
     panXRef.current = Math.max(-maxPanX, Math.min(maxPanX, panXRef.current));
     panYRef.current = Math.max(-maxPanY, Math.min(maxPanY, panYRef.current));
 
-    camera.position.set(panXRef.current, 1.75 + panYRef.current, BASE_CAMERA_Z);
+    const aspect = camera.aspect > 0 ? camera.aspect : 1.45;
+    const effectiveBaseZ =
+      aspect < 1.45 ? BASE_CAMERA_Z * (1.45 / Math.max(0.95, aspect)) : BASE_CAMERA_Z;
+
+    camera.position.set(panXRef.current, 1.75 + panYRef.current, effectiveBaseZ);
     camera.lookAt(panXRef.current, 1.55 + panYRef.current, 0);
     camera.zoom = z;
     camera.updateProjectionMatrix();
@@ -455,6 +466,15 @@ export function BoulderingWall3D({
     while (climbsGroup.children.length > 0) {
       const child = climbsGroup.children[0];
       climbsGroup.remove(child);
+      if ('geometry' in child && child.geometry instanceof THREE.BufferGeometry) {
+        child.geometry.dispose();
+      }
+      if ('material' in child && child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        mats.forEach((m) => {
+          if (m instanceof THREE.Material) m.dispose();
+        });
+      }
     }
     climbHitMeshesRef.current = [];
 
@@ -588,7 +608,8 @@ export function BoulderingWall3D({
 
   useEffect(() => {
     syncClimbMarkersInScene();
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routes, selectedRouteId, pendingPlacement, isDark]);
 
   // Handle tap raycasting on the 3D viewport (for Admin click-to-place OR climber tap-to-select)
   const handleViewportTap = (localX: number, localY: number) => {
@@ -798,6 +819,39 @@ export function BoulderingWall3D({
     renderer.render(scene, camera);
   };
 
+  const syncWebRendererSize = (force = false) => {
+    if (Platform.OS !== 'web') return;
+    const canvas = webCanvasRef.current;
+    const renderer = webRendererRef.current;
+    const camera = cameraRef.current;
+    if (!canvas || !renderer || !camera) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const cssWidth = Math.round(rect.width || canvas.clientWidth || viewportSizeRef.current.width);
+    const cssHeight = Math.round(rect.height || canvas.clientHeight || viewportSizeRef.current.height);
+    if (cssWidth <= 0 || cssHeight <= 0) return;
+
+    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 3);
+    const targetBufW = Math.floor(cssWidth * dpr);
+    const targetBufH = Math.floor(cssHeight * dpr);
+    const targetAspect = cssWidth / cssHeight;
+
+    const needsResize =
+      force ||
+      canvas.width !== targetBufW ||
+      canvas.height !== targetBufH ||
+      renderer.getPixelRatio() !== dpr ||
+      Math.abs(camera.aspect - targetAspect) > 0.001;
+
+    if (needsResize) {
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(cssWidth, cssHeight, false);
+      camera.aspect = targetAspect;
+      viewportSizeRef.current = { width: cssWidth, height: cssHeight };
+      applyCameraTransform();
+    }
+  };
+
   // Web <canvas> initialization & animation loop
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -805,10 +859,21 @@ export function BoulderingWall3D({
     if (!canvas) return;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    renderer.setPixelRatio(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
-    renderer.setSize(viewportSize.width, viewportSize.height, false);
+    webRendererRef.current = renderer;
 
-    setupThreeScene(renderer, viewportSize.width, viewportSize.height);
+    const rect = canvas.getBoundingClientRect();
+    const initialW = Math.round(rect.width || canvas.clientWidth || viewportSizeRef.current.width);
+    const initialH = Math.round(rect.height || canvas.clientHeight || viewportSizeRef.current.height);
+    const initialDpr = Math.min(
+      typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+      3
+    );
+
+    renderer.setPixelRatio(initialDpr);
+    renderer.setSize(Math.max(1, initialW), Math.max(1, initialH), false);
+
+    setupThreeScene(renderer, Math.max(1, initialW), Math.max(1, initialH));
+    syncWebRendererSize(true);
 
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -876,14 +941,40 @@ export function BoulderingWall3D({
       }
     };
 
+    const handleResizeOrVisibility = () => {
+      syncWebRendererSize(true);
+    };
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+    };
+
+    const handleContextRestored = () => {
+      syncWebRendererSize(true);
+    };
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        syncWebRendererSize(false);
+      });
+      resizeObserver.observe(canvas);
+    }
+
     canvas.addEventListener('wheel', handleWheel, { passive: false });
     canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
     canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
     canvas.addEventListener('touchend', handleTouchEnd);
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
+    window.addEventListener('resize', handleResizeOrVisibility);
+    window.visualViewport?.addEventListener('resize', handleResizeOrVisibility);
+    document.addEventListener('visibilitychange', handleResizeOrVisibility);
 
     let animId = 0;
     const animate = () => {
       animId = requestAnimationFrame(animate);
+      syncWebRendererSize(false);
       if (sceneRef.current && cameraRef.current) {
         renderer.render(sceneRef.current, cameraRef.current);
       }
@@ -891,28 +982,51 @@ export function BoulderingWall3D({
     animate();
 
     return () => {
+      resizeObserver?.disconnect();
       canvas.removeEventListener('wheel', handleWheel);
       canvas.removeEventListener('touchstart', handleTouchStart);
       canvas.removeEventListener('touchmove', handleTouchMove);
       canvas.removeEventListener('touchend', handleTouchEnd);
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+      window.removeEventListener('resize', handleResizeOrVisibility);
+      window.visualViewport?.removeEventListener('resize', handleResizeOrVisibility);
+      document.removeEventListener('visibilitychange', handleResizeOrVisibility);
       cancelAnimationFrame(animId);
+      if (webRendererRef.current === renderer) {
+        webRendererRef.current = null;
+      }
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDark]);
 
-  // Update Web camera aspect on resize
+  // Keep WebGL drawing buffer & camera aspect synced whenever layout size updates
   useEffect(() => {
     if (Platform.OS !== 'web') return;
-    const camera = cameraRef.current;
-    if (camera && viewportSize.width > 0 && viewportSize.height > 0) {
-      camera.aspect = viewportSize.width / viewportSize.height;
-      camera.updateProjectionMatrix();
-    }
+    syncWebRendererSize(false);
   }, [viewportSize.width, viewportSize.height]);
+
+  // Clean up native render loop on unmount
+  useEffect(() => {
+    return () => {
+      if (nativeAnimIdRef.current !== null) {
+        cancelAnimationFrame(nativeAnimIdRef.current);
+        nativeAnimIdRef.current = null;
+      }
+      nativeRendererRef.current?.dispose();
+      nativeRendererRef.current = null;
+    };
+  }, []);
 
   // Native iOS / Android Expo GL context handler
   const handleContextCreate = (gl: ExpoWebGLRenderingContext) => {
+    if (nativeAnimIdRef.current !== null) {
+      cancelAnimationFrame(nativeAnimIdRef.current);
+      nativeAnimIdRef.current = null;
+    }
+    nativeRendererRef.current?.dispose();
+
     // In expo-gl SDK 57, WebGL2RenderingContext inherits from WebGLRenderingContext,
     // which causes Three.js r163+ (`context instanceof WebGLRenderingContext`) to mistake
     // the WebGL2 context for WebGL1. Temporarily hide global WebGLRenderingContext during
@@ -953,12 +1067,28 @@ export function BoulderingWall3D({
       }
     }
 
-    renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
+    nativeRendererRef.current = renderer;
+    let lastW = gl.drawingBufferWidth;
+    let lastH = gl.drawingBufferHeight;
 
-    setupThreeScene(renderer, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    renderer.setSize(lastW, lastH, false);
+    setupThreeScene(renderer, lastW, lastH);
 
     const renderLoop = () => {
-      requestAnimationFrame(renderLoop);
+      nativeAnimIdRef.current = requestAnimationFrame(renderLoop);
+      if (
+        gl.drawingBufferWidth > 0 &&
+        gl.drawingBufferHeight > 0 &&
+        (gl.drawingBufferWidth !== lastW || gl.drawingBufferHeight !== lastH)
+      ) {
+        lastW = gl.drawingBufferWidth;
+        lastH = gl.drawingBufferHeight;
+        renderer.setSize(lastW, lastH, false);
+        if (cameraRef.current) {
+          cameraRef.current.aspect = lastW / lastH;
+          cameraRef.current.updateProjectionMatrix();
+        }
+      }
       if (sceneRef.current && cameraRef.current) {
         renderer.render(sceneRef.current, cameraRef.current);
       }
@@ -1079,6 +1209,7 @@ export function BoulderingWall3D({
           {...panResponder.panHandlers}
           style={[
             styles.glViewport,
+            { height: glHeight },
             adminPlacementMode && {
               borderColor: BrandColors.orange,
               borderWidth: 2,
@@ -1087,8 +1218,6 @@ export function BoulderingWall3D({
           {Platform.OS === 'web' ? (
             <canvas
               ref={webCanvasRef}
-              width={viewportSize.width}
-              height={viewportSize.height}
               style={{
                 width: '100%',
                 height: '100%',
@@ -1106,29 +1235,45 @@ export function BoulderingWall3D({
 
           {/* Section labels overlay (Left Slab · Overhang · Right Slab) */}
           <View style={styles.wallSectionLabels} pointerEvents="none">
-            <Text style={styles.wallSectionTag}>LEFT SLAB</Text>
-            <Text style={[styles.wallSectionTag, styles.wallSectionTagCenter]}>
+            <Text style={[styles.wallSectionTag, isCompact && styles.wallSectionTagCompact]}>
+              LEFT SLAB
+            </Text>
+            <Text
+              style={[
+                styles.wallSectionTag,
+                styles.wallSectionTagCenter,
+                isCompact && styles.wallSectionTagCompact,
+              ]}>
               OVERHANG PROW
             </Text>
-            <Text style={styles.wallSectionTag}>RIGHT SLAB</Text>
+            <Text style={[styles.wallSectionTag, isCompact && styles.wallSectionTagCompact]}>
+              RIGHT SLAB
+            </Text>
           </View>
 
           {/* Active climb HUD pill inside top-left of 3D window */}
           {selectedRoute && !adminPlacementMode && (
-            <View style={styles.selectedHudPill} pointerEvents="none">
-              <View
-                style={[
-                  styles.selectedHudDot,
-                  { backgroundColor: resolveHoldColor(selectedRoute.color) },
-                ]}
-              />
-              <Text style={styles.selectedHudText}>
-                #{selectedRoute.route_id} · {selectedRoute.color.toUpperCase()} (
-                {selectedRoute.wall_section ??
-                  getWallSurfacePoint(selectedRoute.wall_x ?? 0.5, selectedRoute.wall_y ?? 0.5)
-                    .section}
-                )
-              </Text>
+            <View
+              style={[
+                styles.selectedHudAnchor,
+                { right: zoomLevel > 1.05 ? 166 : 108 },
+              ]}
+              pointerEvents="none">
+              <View style={styles.selectedHudPill}>
+                <View
+                  style={[
+                    styles.selectedHudDot,
+                    { backgroundColor: resolveHoldColor(selectedRoute.color) },
+                  ]}
+                />
+                <Text style={styles.selectedHudText} numberOfLines={1}>
+                  #{selectedRoute.route_id} · {selectedRoute.color.toUpperCase()} (
+                  {selectedRoute.wall_section ??
+                    getWallSurfacePoint(selectedRoute.wall_x ?? 0.5, selectedRoute.wall_y ?? 0.5)
+                      .section}
+                  )
+                </Text>
+              </View>
             </View>
           )}
         </View>
@@ -1367,10 +1512,19 @@ const styles = StyleSheet.create({
   wallSectionTagCenter: {
     color: '#FFD8B8',
   },
-  selectedHudPill: {
+  wallSectionTagCompact: {
+    fontSize: 8,
+    letterSpacing: 0.5,
+    paddingHorizontal: 4,
+  },
+  selectedHudAnchor: {
     position: 'absolute',
     top: 10,
     left: 10,
+    alignItems: 'flex-start',
+  },
+  selectedHudPill: {
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1385,11 +1539,13 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
+    flexShrink: 0,
   },
   selectedHudText: {
     color: '#F7F3EF',
     fontSize: 11,
     fontWeight: '700',
+    flexShrink: 1,
   },
   baseCirclesBar: {
     backgroundColor: '#201C1D',

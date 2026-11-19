@@ -226,9 +226,6 @@ export function AiCoachTab({ sendsRefreshKey, onGoToWall }: AiCoachTabProps) {
         {feedback ? (
           <View style={styles.feedbackContainer}>
             <View style={[styles.metaRow, { borderBottomColor: palette.border }]}>
-              <View style={styles.coachPill}>
-                <Text style={styles.coachPillText}>GEMINI COACH</Text>
-              </View>
               <Text style={[styles.timestampText, { color: palette.textSecondary }]}>
                 Generated {formatRelativeTime(feedback.created_at)}
               </Text>
@@ -318,11 +315,14 @@ const styles = StyleSheet.create({
   progressLabel: {
     fontSize: 13,
     fontWeight: '700',
+    flex: 1,
+    flexShrink: 1,
   },
   progressCountBadge: {
     fontFamily: Fonts.mono,
     fontSize: 12,
     fontWeight: '800',
+    flexShrink: 0,
   },
   progressTrack: {
     height: 8,
@@ -334,11 +334,12 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   primaryButton: {
-    height: 46,
+    minHeight: 46,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   buttonLoadingRow: {
     flexDirection: 'row',
@@ -349,18 +350,21 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
+    textAlign: 'center',
   },
   secondaryButton: {
-    height: 44,
+    minHeight: 44,
     borderRadius: 10,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   secondaryButtonText: {
     fontSize: 14,
     fontWeight: '700',
+    textAlign: 'center',
   },
   feedbackContainer: {
     gap: 12,
@@ -368,22 +372,9 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     paddingBottom: 10,
     borderBottomWidth: 1,
-  },
-  coachPill: {
-    backgroundColor: BrandColors.orangeMuted,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  coachPillText: {
-    fontFamily: Fonts.mono,
-    fontSize: 10,
-    fontWeight: '800',
-    color: BrandColors.orange,
-    letterSpacing: 0.8,
   },
   timestampText: {
     fontSize: 12,

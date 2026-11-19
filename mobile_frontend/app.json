@@ -24,8 +24,8 @@
       "favicon": "./assets/images/favicon.png",
       "name": "HokieSend",
       "shortName": "HokieSend",
-      "themeColor": "#861F41",
-      "backgroundColor": "#1B1617",
+      "themeColor": "#110E0E",
+      "backgroundColor": "#110E0E",
       "display": "standalone",
       "orientation": "portrait"
     },

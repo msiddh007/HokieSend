@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DashboardView } from '@/components/dashboard-view';
 import { BrandColors, Colors, Fonts } from '@/constants/theme';
+import { useResponsive } from '@/hooks/use-responsive';
 import {
   api,
   clearAuthSession,
@@ -30,6 +31,7 @@ export default function AuthScreen() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const palette = Colors[isDark ? 'dark' : 'light'];
+  const { isCompact, horizontalPadding } = useResponsive();
 
   const [user, setUser] = useState<User | null>(null);
   const [mode, setMode] = useState<AuthMode>('login');
@@ -147,7 +149,10 @@ export default function AuthScreen() {
           style={styles.keyboardAvoid}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingHorizontal: horizontalPadding },
+            ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}>
             <View style={styles.contentColumn}>
@@ -162,7 +167,11 @@ export default function AuthScreen() {
                   </Text>
                 </View>
 
-                <Text style={styles.wordmark}>
+                <Text
+                  style={[
+                    styles.wordmark,
+                    isCompact && { fontSize: 34, lineHeight: 38 },
+                  ]}>
                   <Text
                     style={{
                       color: isDark ? '#F7F3EF' : BrandColors.maroon,
@@ -579,7 +588,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderRadius: 9,
     paddingHorizontal: 14,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '500',
   },
   passwordWrapper: {
@@ -594,7 +603,7 @@ const styles = StyleSheet.create({
   passwordInput: {
     flex: 1,
     height: '100%',
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '500',
   },
   showToggle: {

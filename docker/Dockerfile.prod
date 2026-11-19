@@ -9,9 +9,29 @@ WORKDIR /app/mobile_frontend
 COPY mobile_frontend/package.json mobile_frontend/package-lock.json ./
 RUN npm ci
 
-# Copy frontend source and export static PWA build into /app/mobile_frontend/dist
+# Copy frontend source and export SPA web build into /app/mobile_frontend/dist
 COPY mobile_frontend/ ./
-RUN npx expo export --platform web
+RUN npx expo export --platform web && \
+    node -e ' \
+      const fs = require("fs"); \
+      let html = fs.readFileSync("dist/index.html", "utf8"); \
+      html = html.replace( \
+        /<meta name="viewport"[^>]*>/, \
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover\" />" \
+      ); \
+      const pwaTags = [ \
+        "<link rel=\"manifest\" href=\"/manifest.json\" />", \
+        "<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\" />", \
+        "<meta name=\"theme-color\" content=\"#FAF7F4\" media=\"(prefers-color-scheme: light)\" />", \
+        "<meta name=\"theme-color\" content=\"#110E0E\" media=\"(prefers-color-scheme: dark)\" />", \
+        "<meta name=\"apple-mobile-web-app-capable\" content=\"yes\" />", \
+        "<meta name=\"mobile-web-app-capable\" content=\"yes\" />", \
+        "<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\" />", \
+        "<meta name=\"apple-mobile-web-app-title\" content=\"HokieSend\" />" \
+      ].join("\n  "); \
+      html = html.replace("</head>", "  " + pwaTags + "\n</head>"); \
+      fs.writeFileSync("dist/index.html", html, "utf8"); \
+    '
 
 # ============================================================================
 # Stage 2: FastAPI Backend + Static PWA Server

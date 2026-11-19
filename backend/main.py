@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
@@ -6,7 +7,18 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from backend.database import engine
-from backend.routers import users, routes, sends, follows, messages, posts, ai_coach
+from backend.routers import (
+    users,
+    routes,
+    sends,
+    follows,
+    messages,
+    posts,
+    ai_coach,
+    notifications,
+    realtime,
+)
+from backend.utils.realtime import realtime_manager
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIST_DIR = ROOT_DIR / "mobile_frontend" / "dist"
@@ -15,16 +27,26 @@ SCHEMA_DUMP_PATH = ROOT_DIR / "db" / "init" / "schema_dump.sql"
 
 def ensure_database_initialized() -> None:
     """
-    On first boot against an empty PostgreSQL volume on the VT cluster,
+    On first boot against a completely empty PostgreSQL volume on the VT cluster,
     automatically seed the schema and initial data from db/init/schema_dump.sql.
-    If the `users` table already exists, this is a no-op so production data is preserved.
+    If ANY tables already exist in `public`, this is strictly a no-op so live
+    production data is never overwritten or dropped.
     """
     if engine is None or not SCHEMA_DUMP_PATH.is_file():
         return
     try:
         with engine.connect() as conn:
-            exists = conn.execute(text("SELECT to_regclass('public.users')")).scalar()
-            if exists is not None:
+            table_count = conn.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.tables "
+                    "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+                )
+            ).scalar()
+            if table_count and int(table_count) > 0:
+                print(
+                    f"Existing database detected ({table_count} tables) — preserving live data.",
+                    flush=True,
+                )
                 return
 
         print("Empty database detected — initializing from db/init/schema_dump.sql...", flush=True)
@@ -50,9 +72,71 @@ def ensure_database_initialized() -> None:
         print(f"Database auto-init warning: {exc}", flush=True)
 
 
+def ensure_notifications_table() -> None:
+    """Safely creates the notifications table on existing and fresh databases."""
+    if engine is None:
+        return
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    CREATE TABLE IF NOT EXISTS public.notifications (
+                        notification_id SERIAL PRIMARY KEY,
+                        recipient_id UUID NOT NULL REFERENCES public.users(user_id) ON DELETE CASCADE,
+                        actor_id UUID NOT NULL REFERENCES public.users(user_id) ON DELETE CASCADE,
+                        type VARCHAR(32) NOT NULL,
+                        title TEXT NOT NULL,
+                        body TEXT,
+                        conversation_id INTEGER,
+                        post_id INTEGER,
+                        is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                """)
+            )
+            conn.execute(
+                text("""
+                    CREATE INDEX IF NOT EXISTS idx_notifications_recipient_created
+                        ON public.notifications (recipient_id, created_at DESC);
+                """)
+            )
+            conn.execute(
+                text("""
+                    CREATE TABLE IF NOT EXISTS public.push_subscriptions (
+                        subscription_id SERIAL PRIMARY KEY,
+                        user_id UUID NOT NULL REFERENCES public.users(user_id) ON DELETE CASCADE,
+                        endpoint TEXT NOT NULL UNIQUE,
+                        p256dh TEXT NOT NULL,
+                        auth TEXT NOT NULL,
+                        user_agent TEXT,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                """)
+            )
+            conn.execute(
+                text("""
+                    CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user
+                        ON public.push_subscriptions (user_id);
+                """)
+            )
+            conn.execute(
+                text("""
+                    CREATE TABLE IF NOT EXISTS public.app_settings (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                """)
+            )
+    except Exception as exc:
+        print(f"Notifications table auto-init warning: {exc}", flush=True)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    realtime_manager.set_loop(asyncio.get_running_loop())
     ensure_database_initialized()
+    ensure_notifications_table()
     yield
 
 
@@ -75,6 +159,8 @@ app.include_router(follows.router)
 app.include_router(messages.router)
 app.include_router(posts.router)
 app.include_router(ai_coach.router)
+app.include_router(notifications.router)
+app.include_router(realtime.router)
 
 
 @app.get("/api/health")
@@ -97,6 +183,15 @@ if FRONTEND_DIST_DIR.is_dir():
         if full_path:
             candidate = (FRONTEND_DIST_DIR / full_path).resolve()
             if candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST_DIR)):
+                if full_path == "sw.js":
+                    return FileResponse(
+                        str(candidate),
+                        media_type="application/javascript",
+                        headers={
+                            "Cache-Control": "no-cache",
+                            "Service-Worker-Allowed": "/",
+                        },
+                    )
                 return FileResponse(str(candidate))
         index_html = FRONTEND_DIST_DIR / "index.html"
         if index_html.is_file():

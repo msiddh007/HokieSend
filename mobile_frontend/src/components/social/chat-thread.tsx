@@ -15,9 +15,8 @@ import { Avatar, BackHeader, PrivateTag, socialStyles } from '@/components/socia
 import { BrandColors } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { api } from '@/services/api';
+import { subscribeRealtime } from '@/services/realtime';
 import type { ConversationSummary, DirectMessage, User } from '@/types';
-
-const POLL_INTERVAL_MS = 3000;
 
 function formatMessageDayHeader(iso: string): string {
   const date = new Date(iso);
@@ -89,29 +88,51 @@ export function ChatThread({ conversationId, currentUser, onBack, onOpenUser }: 
 
   useEffect(() => {
     let cancelled = false;
+    let initialLoaded = false;
     lastIdRef.current = undefined;
     setMessages([]);
     setConversation(null);
 
-    const load = async () => {
+    const load = async (afterId?: number) => {
       try {
-        const res = await api.messages.thread(conversationId, lastIdRef.current);
+        const res = await api.messages.thread(conversationId, afterId);
         if (cancelled) return;
         setConversation(res.conversation);
         mergeMessages(res.messages);
         setError(null);
+        initialLoaded = true;
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load messages.');
       }
     };
 
-    load();
-    const timer = setInterval(load, POLL_INTERVAL_MS);
+    // Fetch conversation history once on mount
+    void load();
+
+    // Receive new messages instantaneously over WebSocket (no polling)
+    const unsubscribe = subscribeRealtime((event) => {
+      if (cancelled) return;
+      if (event.type === 'message.new' && event.conversation_id === conversationId) {
+        mergeMessages([event.message]);
+        if (event.message.sender_id !== currentUser.user_id) {
+          void api.messages.markRead(conversationId).catch(() => {});
+        }
+      } else if (
+        event.type === 'conversation.updated' &&
+        event.conversation_id === conversationId
+      ) {
+        void load(lastIdRef.current);
+      } else if (event.type === 'connected' && initialLoaded) {
+        // After a transient network disconnect/reconnect, catch up any missed messages once
+        void load(lastIdRef.current);
+      }
+    });
+
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      unsubscribe();
     };
-  }, [conversationId, mergeMessages]);
+  }, [conversationId, currentUser.user_id, mergeMessages]);
 
   const handleSend = async () => {
     const body = draft.trim();
@@ -423,7 +444,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 9,
     paddingBottom: 9,
-    fontSize: 15,
+    fontSize: 16,
   },
   sendButton: {
     height: 40,

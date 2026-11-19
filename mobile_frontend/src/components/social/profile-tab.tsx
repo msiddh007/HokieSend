@@ -142,18 +142,18 @@ export function ProfileTab({ user, refreshKey = 0, onLogout, onOpenUser }: Profi
       {/* Identity + counts + privacy */}
       <SectionCard>
         <View style={styles.badgeRow}>
-          <View style={styles.signedInPill}>
-            <View style={styles.signedInDot} />
-            <Text style={styles.signedInPillText}>SIGNED IN</Text>
-          </View>
           <Text style={styles.roleText}>{user.role.toUpperCase()}</Text>
         </View>
 
         <View style={styles.identityRow}>
           <Avatar userId={user.user_id} name={user.name} size={56} />
           <View style={styles.identityText}>
-            <Text style={[styles.name, { color: palette.text }]}>{user.name}</Text>
-            <Text style={[styles.email, { color: palette.textSecondary }]}>{user.email}</Text>
+            <Text style={[styles.name, { color: palette.text }]} numberOfLines={1}>
+              {user.name}
+            </Text>
+            <Text style={[styles.email, { color: palette.textSecondary }]} numberOfLines={1}>
+              {user.email}
+            </Text>
           </View>
         </View>
 
@@ -330,29 +330,7 @@ const styles = StyleSheet.create({
   badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  signedInPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: BrandColors.maroonMuted,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
-  signedInDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: BrandColors.maroon,
-  },
-  signedInPillText: {
-    fontFamily: Fonts.mono,
-    fontSize: 11,
-    fontWeight: '700',
-    color: BrandColors.maroon,
-    letterSpacing: 0.8,
+    justifyContent: 'flex-end',
   },
   roleText: {
     fontFamily: Fonts.mono,
@@ -368,6 +346,7 @@ const styles = StyleSheet.create({
   },
   identityText: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   name: {

@@ -13,6 +13,7 @@ import {
 
 import { SectionCard } from '@/components/social/social-ui';
 import { BrandColors, Fonts } from '@/constants/theme';
+import { useResponsive } from '@/hooks/use-responsive';
 import { useTheme } from '@/hooks/use-theme';
 import type { LoggedSend } from '@/types';
 
@@ -109,6 +110,7 @@ interface ClimbAnalyticsCardProps {
 
 export function ClimbAnalyticsCard({ sends }: ClimbAnalyticsCardProps) {
   const palette = useTheme();
+  const { isCompact } = useResponsive();
   const [timeframe, setTimeframe] = useState<AnalyticsTimeframe>('month');
   const [selectedBucketIdx, setSelectedBucketIdx] = useState<number | null>(null);
   const growAnim = useRef(new Animated.Value(0)).current;
@@ -409,15 +411,22 @@ export function ClimbAnalyticsCard({ sends }: ClimbAnalyticsCardProps) {
       </View>
 
       {/* 3 Progression & Volume KPI Tiles */}
-      <View style={styles.kpiRow}>
+      <View style={[styles.kpiRow, isCompact && { gap: 6 }]}>
         {/* Tile 1: Total Climbs + Volume Growth */}
         <View
           style={[
             styles.kpiCard,
+            isCompact && styles.kpiCardCompact,
             { backgroundColor: palette.backgroundElement, borderColor: palette.border },
           ]}>
-          <Text style={[styles.kpiLabel, { color: palette.textSecondary }]}>COMPLETED</Text>
-          <Text style={[styles.kpiValue, { color: palette.text }]}>
+          <Text style={[styles.kpiLabel, { color: palette.textSecondary }]} numberOfLines={1}>
+            COMPLETED
+          </Text>
+          <Text
+            style={[styles.kpiValue, isCompact && styles.kpiValueCompact, { color: palette.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}>
             {analytics.totalCompleted}{' '}
             <Text style={[styles.kpiUnit, { color: palette.textSecondary }]}>
               {analytics.totalCompleted === 1 ? 'send' : 'sends'}
@@ -447,10 +456,17 @@ export function ClimbAnalyticsCard({ sends }: ClimbAnalyticsCardProps) {
         <View
           style={[
             styles.kpiCard,
+            isCompact && styles.kpiCardCompact,
             { backgroundColor: palette.backgroundElement, borderColor: palette.border },
           ]}>
-          <Text style={[styles.kpiLabel, { color: palette.textSecondary }]}>PROGRESSION</Text>
-          <Text style={[styles.kpiValue, { color: palette.text }]}>
+          <Text style={[styles.kpiLabel, { color: palette.textSecondary }]} numberOfLines={1}>
+            PROGRESSION
+          </Text>
+          <Text
+            style={[styles.kpiValue, isCompact && styles.kpiValueCompact, { color: palette.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}>
             {analytics.avgV !== null ? `V${analytics.avgV}` : '–'}
             {analytics.peakV !== null && (
               <Text style={[styles.kpiUnit, { color: palette.textSecondary }]}>
@@ -481,10 +497,17 @@ export function ClimbAnalyticsCard({ sends }: ClimbAnalyticsCardProps) {
         <View
           style={[
             styles.kpiCard,
+            isCompact && styles.kpiCardCompact,
             { backgroundColor: palette.backgroundElement, borderColor: palette.border },
           ]}>
-          <Text style={[styles.kpiLabel, { color: palette.textSecondary }]}>EFFICIENCY</Text>
-          <Text style={[styles.kpiValue, { color: palette.text }]}>
+          <Text style={[styles.kpiLabel, { color: palette.textSecondary }]} numberOfLines={1}>
+            EFFICIENCY
+          </Text>
+          <Text
+            style={[styles.kpiValue, isCompact && styles.kpiValueCompact, { color: palette.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}>
             {analytics.flashRatePct !== null ? `${analytics.flashRatePct}%` : '–'}
             <Text style={[styles.kpiUnit, { color: palette.textSecondary }]}> flash</Text>
           </Text>
@@ -539,7 +562,7 @@ export function ClimbAnalyticsCard({ sends }: ClimbAnalyticsCardProps) {
         )}
 
         {/* Plot Area */}
-        <View style={styles.barsRow}>
+        <View style={[styles.barsRow, timeframe === 'year' && { gap: 2 }]}>
           {analytics.buckets.map((bucket, idx) => {
             const isSelected = selectedBucketIdx === idx;
             const heightRatio = bucket.total / analytics.maxBucketTotal;
@@ -622,7 +645,9 @@ export function ClimbAnalyticsCard({ sends }: ClimbAnalyticsCardProps) {
                       fontWeight: isSelected ? '800' : '600',
                     },
                   ]}>
-                  {bucket.shortLabel}
+                  {timeframe === 'year' && isCompact
+                    ? bucket.shortLabel.charAt(0)
+                    : bucket.shortLabel}
                 </Text>
               </Pressable>
             );
@@ -712,12 +737,15 @@ export function ClimbAnalyticsCard({ sends }: ClimbAnalyticsCardProps) {
 const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
   headerTitleCol: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 150,
     gap: 2,
   },
   eyebrow: {
@@ -732,6 +760,7 @@ const styles = StyleSheet.create({
   },
   segmentedControl: {
     flexDirection: 'row',
+    flexShrink: 0,
     borderRadius: 8,
     borderWidth: 1,
     padding: 2,
@@ -752,11 +781,16 @@ const styles = StyleSheet.create({
   },
   kpiCard: {
     flex: 1,
+    minWidth: 0,
     borderRadius: 10,
     borderWidth: 1,
     paddingVertical: 9,
     paddingHorizontal: 9,
     gap: 3,
+  },
+  kpiCardCompact: {
+    paddingVertical: 8,
+    paddingHorizontal: 7,
   },
   kpiLabel: {
     fontFamily: Fonts.mono,
@@ -767,6 +801,9 @@ const styles = StyleSheet.create({
   kpiValue: {
     fontSize: 16,
     fontWeight: '800',
+  },
+  kpiValueCompact: {
+    fontSize: 14,
   },
   kpiUnit: {
     fontSize: 11,
@@ -883,13 +920,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   tierChip: {
-    width: '48%',
+    flexBasis: '46%',
+    minWidth: 120,
     flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
     paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     borderRadius: 8,
     borderWidth: 1,
   },

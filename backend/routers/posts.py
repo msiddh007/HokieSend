@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from backend.database import get_db
+from backend.routers.notifications import create_and_push_notification
 from backend.utils.schemas import CommentCreate, PostCreate
 from backend.utils.security import get_current_user
 
@@ -258,6 +259,23 @@ def add_comment(
         )
 
     data = dict(row._mapping)
+    post_author_id = str(post["author"]["user_id"])
+    if post_author_id != str(me):
+        preview = payload.body.strip()
+        if len(preview) > 120:
+            preview = preview[:117] + "..."
+        create_and_push_notification(
+            db,
+            recipient_id=post_author_id,
+            actor_id=str(me),
+            actor_name=current_user["name"],
+            actor_is_private=bool(current_user.get("is_private", False)),
+            notif_type="comment",
+            title=f"{current_user['name']} commented on your post",
+            body=preview,
+            post_id=post_id,
+        )
+
     return {
         "comment": {
             "comment_id": data["comment_id"],

@@ -9,6 +9,19 @@ from backend.routers.sends import get_user_sends
 
 router = APIRouter(prefix="/ai", tags=["AI_Feedback"])
 
+GEMINI_FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
+
+
+def _is_quota_or_rate_limit_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return (
+        "429" in msg
+        or "resource_exhausted" in msg
+        or "quota" in msg
+        or "rate limit" in msg
+    )
+
+
 # Lazily initialize or create the Gemini client so startup doesn't crash if key isn't set yet
 def get_genai_client() -> genai.Client:
     return genai.Client()
@@ -99,18 +112,33 @@ def create_ai_feedback(
         "and specific technique/training tips to help them level up to harder climbs."
     )
 
-    try:
-        client = get_genai_client()
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
-        )
-        feedback_text = response.text or "Keep pushing your grade and focusing on clean footwork!"
-    except Exception as e:
-        print(f"Gemini API failed: {e}", flush=True)
+    feedback_text = None
+    last_error: Exception | None = None
+    client = get_genai_client()
+
+    for model_name in GEMINI_FALLBACK_MODELS:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+            )
+            feedback_text = (
+                response.text or "Keep pushing your grade and focusing on clean footwork!"
+            )
+            break
+        except Exception as e:
+            last_error = e
+            print(f"Gemini model '{model_name}' failed: {e}", flush=True)
+
+    if feedback_text is None:
+        if last_error is not None and _is_quota_or_rate_limit_error(last_error):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="AI Coach is temporarily at capacity. Please try again in a few minutes.",
+            )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"AI Coach generation failed: {str(e)}",
+            detail="AI Coach is temporarily unavailable. Please try again shortly.",
         )
 
     # Require 5 additional climbs before the user can generate AI feedback again

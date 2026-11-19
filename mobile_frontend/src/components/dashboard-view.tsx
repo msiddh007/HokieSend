@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +20,7 @@ import {
 import { ChatThread } from '@/components/social/chat-thread';
 import { FeedTab } from '@/components/social/feed-tab';
 import { MessagesTab, type MessageBox } from '@/components/social/messages-tab';
+import { NotificationsView } from '@/components/social/notifications-view';
 import { PostDetailView } from '@/components/social/post-detail-view';
 import { PostTab } from '@/components/social/post-tab';
 import { ProfileTab } from '@/components/social/profile-tab';
@@ -26,11 +28,20 @@ import { BackHeader } from '@/components/social/social-ui';
 import { UserProfileView } from '@/components/social/user-profile-view';
 import { resolveHoldColor } from '@/constants/holds';
 import { BrandColors, Colors, Fonts } from '@/constants/theme';
+import { useResponsive } from '@/hooks/use-responsive';
 import { api } from '@/services/api';
+import {
+  connectRealtime,
+  disconnectRealtime,
+  showBrowserNotification,
+  subscribeRealtime,
+} from '@/services/realtime';
+import { disableWebPush, syncExistingWebPushSubscription } from '@/services/webpush';
 import type {
   ClimbDifficulty,
   ClimbRoute,
   ConversationSummary,
+  NotificationItem,
   Post,
   User,
 } from '@/types';
@@ -42,10 +53,9 @@ type Overlay =
   | { type: 'user'; userId: string }
   | { type: 'chat'; conversationId: number }
   | { type: 'post'; postId: number }
-  | { type: 'messages' };
+  | { type: 'messages' }
+  | { type: 'notifications' };
 
-const UNREAD_POLL_MS = 15000;
-const MESSAGES_OPEN_POLL_MS = 10000;
 type DifficultyFilter = 'all' | ClimbDifficulty;
 
 const DIFFICULTY_FILTERS: { key: DifficultyFilter; label: string }[] = [
@@ -103,6 +113,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const palette = Colors[isDark ? 'dark' : 'light'];
+  const { isCompact, horizontalPadding } = useResponsive();
 
   const isAdmin = user.role.trim().toLowerCase() === 'admin';
 
@@ -135,11 +146,19 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
     null
   );
   const [messageRequestCount, setMessageRequestCount] = useState<number>(0);
+  const [notifications, setNotifications] = useState<NotificationItem[] | null>(null);
+  const [unreadNotifications, setUnreadNotifications] = useState<number>(0);
+  const [activeToast, setActiveToast] = useState<NotificationItem | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [feedRefreshKey, setFeedRefreshKey] = useState<number>(0);
   const [profileRefreshKey, setProfileRefreshKey] = useState<number>(0);
   const [updatedFeedPost, setUpdatedFeedPost] = useState<Post | null>(null);
   const [deletedFeedPostId, setDeletedFeedPostId] = useState<number | null>(null);
   const currentOverlay = overlays.length > 0 ? overlays[overlays.length - 1] : null;
+  const currentOverlayRef = useRef<Overlay | null>(currentOverlay);
+  currentOverlayRef.current = currentOverlay;
+  const messageBoxRef = useRef<MessageBox>(messageBox);
+  messageBoxRef.current = messageBox;
 
   const pushOverlay = useCallback((overlay: Overlay) => {
     setOverlays((prev) => [...prev, overlay]);
@@ -159,6 +178,62 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
     }
   }, []);
 
+  const refreshNotifications = useCallback(async () => {
+    const res = await api.notifications.list();
+    setNotifications(res.notifications);
+    setUnreadNotifications(res.unread_count);
+  }, []);
+
+  const handleMarkAllNotificationsRead = useCallback(async () => {
+    await api.notifications.markAllRead();
+    setNotifications((prev) => (prev ? prev.map((n) => ({ ...n, is_read: true })) : prev));
+    setUnreadNotifications(0);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setActiveToast(null);
+  }, []);
+
+  const handleSelectNotification = useCallback(
+    (item: NotificationItem) => {
+      dismissToast();
+      if (!item.is_read) {
+        setNotifications((prev) =>
+          prev
+            ? prev.map((n) =>
+                n.notification_id === item.notification_id ? { ...n, is_read: true } : n
+              )
+            : prev
+        );
+        setUnreadNotifications((prev) => Math.max(0, prev - 1));
+        void api.notifications.markRead(item.notification_id).catch(() => {});
+      }
+
+      if (item.type === 'message' && item.conversation_id != null) {
+        pushOverlay({ type: 'chat', conversationId: item.conversation_id });
+      } else if (item.type === 'comment' && item.post_id != null) {
+        pushOverlay({ type: 'post', postId: item.post_id });
+      } else if (item.type === 'follow_request') {
+        setOverlays([]);
+        setProfileRefreshKey((k) => k + 1);
+        switchTab('profile');
+      } else {
+        pushOverlay({ type: 'user', userId: item.actor.user_id });
+      }
+    },
+    [dismissToast, pushOverlay, switchTab]
+  );
+
+  const handleLogoutWithCleanup = useCallback(async () => {
+    disconnectRealtime();
+    await disableWebPush();
+    await onLogout();
+  }, [onLogout]);
+
   const openDirectMessage = useCallback(
     async (userId: string) => {
       const res = await api.messages.open(userId);
@@ -167,49 +242,118 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
     [pushOverlay]
   );
 
-  // Single unified polling loop for messages & unread badge (no duplicate timers)
-  const isMessagesOverlayOpen = currentOverlay?.type === 'messages';
-  const isChatOverlayOpen = currentOverlay?.type === 'chat';
+  // Single persistent WebSocket connection for instant messages & notifications (no wasteful polling)
   useEffect(() => {
-    if (isChatOverlayOpen) return;
     let cancelled = false;
-    const targetBox: MessageBox = isMessagesOverlayOpen ? messageBox : 'inbox';
-    const pollMs = isMessagesOverlayOpen ? MESSAGES_OPEN_POLL_MS : UNREAD_POLL_MS;
+    let hasConnectedOnce = false;
 
-    const poll = async () => {
-      try {
-        const res = await api.messages.list(targetBox);
-        if (cancelled) return;
-        setUnreadMessages(res.unread_total);
-        setMessageRequestCount(res.request_count);
-        if (targetBox === 'inbox') {
-          setInboxConversations(res.conversations);
-        } else {
-          setRequestsConversations(res.conversations);
-        }
-      } catch {
-        // background poll is best-effort
-      }
+    const syncInitial = async () => {
+      await Promise.allSettled([
+        refreshMessagesBox('inbox'),
+        refreshNotifications(),
+      ]);
     };
 
-    // Only fire immediately if we haven't cached this box yet; otherwise wait for interval
-    const hasCachedBox =
-      targetBox === 'inbox' ? inboxConversations !== null : requestsConversations !== null;
-    if (!hasCachedBox) {
-      poll();
-    }
-    const timer = setInterval(poll, pollMs);
+    void syncInitial();
+    void syncExistingWebPushSubscription();
+    connectRealtime();
+
+    const unsubscribe = subscribeRealtime((event) => {
+      if (cancelled) return;
+
+      if (event.type === 'connected') {
+        if (hasConnectedOnce) {
+          // Re-sync once after a reconnect so nothing was missed while offline
+          void refreshMessagesBox(messageBoxRef.current).catch(() => {});
+          void refreshNotifications().catch(() => {});
+        }
+        hasConnectedOnce = true;
+        return;
+      }
+
+      if (event.type === 'message.new' || event.type === 'conversation.updated') {
+        void refreshMessagesBox('inbox').catch(() => {});
+        if (messageBoxRef.current === 'requests' || (event.type === 'message.new' && event.is_request)) {
+          void refreshMessagesBox('requests').catch(() => {});
+        }
+        return;
+      }
+
+      if (event.type === 'notification.new') {
+        const incoming = event.notification;
+        const overlay = currentOverlayRef.current;
+        const viewingSameChat =
+          incoming.type === 'message' &&
+          overlay?.type === 'chat' &&
+          overlay.conversationId === incoming.conversation_id;
+
+        if (!viewingSameChat) {
+          setNotifications((prev) => {
+            if (!prev) return [incoming];
+            if (prev.some((n) => n.notification_id === incoming.notification_id)) return prev;
+            return [incoming, ...prev];
+          });
+          setUnreadNotifications((prev) => prev + 1);
+
+          // Show sleek in-app toast banner
+          setActiveToast(incoming);
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = setTimeout(() => {
+            toastTimerRef.current = null;
+            setActiveToast(null);
+          }, 4500);
+
+          // If the web tab is in the background and permission was granted, pop a system alert
+          showBrowserNotification(incoming.title, incoming.body);
+        }
+
+        if (
+          incoming.type === 'follow' ||
+          incoming.type === 'follow_request' ||
+          incoming.type === 'follow_accepted'
+        ) {
+          setProfileRefreshKey((k) => k + 1);
+        }
+      }
+    });
+
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      unsubscribe();
+      disconnectRealtime();
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
     };
-  }, [
-    isMessagesOverlayOpen,
-    isChatOverlayOpen,
-    messageBox,
-    inboxConversations,
-    requestsConversations,
-  ]);
+  }, [refreshMessagesBox, refreshNotifications]);
+
+  // Deep-link straight to the chat, post, or profile when the user taps a lock-screen push alert
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    const onSwMessage = (evt: MessageEvent) => {
+      const payload = evt.data;
+      if (!payload || payload.type !== 'hokiesend.notification_click') return;
+      const d = payload.data || {};
+      if (d.type === 'message' && d.conversation_id != null) {
+        pushOverlay({ type: 'chat', conversationId: Number(d.conversation_id) });
+      } else if (d.type === 'comment' && d.post_id != null) {
+        pushOverlay({ type: 'post', postId: Number(d.post_id) });
+      } else if (d.type === 'follow_request') {
+        setOverlays([]);
+        setProfileRefreshKey((k) => k + 1);
+        switchTab('profile');
+      } else if (d.actor_id) {
+        pushOverlay({ type: 'user', userId: String(d.actor_id) });
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
+  }, [pushOverlay, switchTab]);
 
   // Admin 3D click-to-insert state
   const [adminPlacementMode, setAdminPlacementMode] = useState<boolean>(false);
@@ -348,82 +492,112 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
 
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
         {/* Top Header: Hokie Send & Bouldering Wall */}
-        <View style={[styles.headerContainer, { borderBottomColor: palette.border }]}>
-          <View style={styles.headerTextGroup}>
-            <Text style={[styles.eyebrowTitle, { color: palette.textSecondary }]}>
-              HOKIE SEND
-            </Text>
-            <Text style={[styles.wallTitle, { color: palette.text }]}>Bouldering Wall</Text>
+        <View style={[styles.headerOuter, { borderBottomColor: palette.border }]}>
+          <View
+            style={[
+              styles.headerContainer,
+              {
+                paddingHorizontal: horizontalPadding,
+                paddingTop: isCompact ? 10 : 12,
+                paddingBottom: isCompact ? 10 : 14,
+              },
+            ]}>
+            <View style={styles.headerTextGroup}>
+              <Text style={[styles.eyebrowTitle, { color: palette.textSecondary }]}>
+                HOKIE SEND
+              </Text>
+              <Text
+                style={[
+                  styles.wallTitle,
+                  { color: palette.text, fontSize: isCompact ? 21 : 25 },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}>
+                Bouldering Wall
+              </Text>
 
-            {activeTab === 'wall' && isAdmin && (
+              {activeTab === 'wall' && isAdmin && (
+                <Pressable
+                  onPress={() => {
+                    setAdminPlacementMode((prev) => !prev);
+                    setPendingPlacement(null);
+                    setAdminFeedback(null);
+                  }}
+                  style={[
+                    styles.adminModeButton,
+                    {
+                      backgroundColor: adminPlacementMode
+                        ? BrandColors.orange
+                        : BrandColors.maroonMuted,
+                      borderColor: adminPlacementMode
+                        ? BrandColors.orange
+                        : BrandColors.maroon,
+                    },
+                  ]}>
+                  <Text
+                    style={[
+                      styles.adminModeButtonText,
+                      { color: adminPlacementMode ? '#FFFFFF' : BrandColors.maroon },
+                    ]}>
+                    {adminPlacementMode ? 'Cancel Place' : '+ Place Climb'}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+
+            <View style={styles.headerActions}>
               <Pressable
                 onPress={() => {
-                  setAdminPlacementMode((prev) => !prev);
-                  setPendingPlacement(null);
-                  setAdminFeedback(null);
+                  pushOverlay({ type: 'notifications' });
+                  void refreshNotifications().catch(() => {});
                 }}
-                style={[
-                  styles.adminModeButton,
-                  {
-                    backgroundColor: adminPlacementMode
-                      ? BrandColors.orange
-                      : BrandColors.maroonMuted,
-                    borderColor: adminPlacementMode
-                      ? BrandColors.orange
-                      : BrandColors.maroon,
-                  },
-                ]}>
-                <Text
-                  style={[
-                    styles.adminModeButtonText,
-                    { color: adminPlacementMode ? '#FFFFFF' : BrandColors.maroon },
-                  ]}>
-                  {adminPlacementMode ? 'Cancel Place' : '+ Place Climb'}
-                </Text>
-              </Pressable>
-            )}
-          </View>
-
-          <View style={styles.headerActions}>
-            {activeTab === 'wall' && (
-              <Pressable
-                onPress={fetchActiveClimbs}
                 hitSlop={8}
+                accessibilityLabel="Notifications"
                 style={({ pressed }) => [
-                  styles.refreshBadge,
+                  styles.messagesButton,
                   {
                     borderColor: palette.border,
                     backgroundColor: pressed ? palette.backgroundElement : palette.surface,
                   },
                 ]}>
-                <Text style={[styles.refreshBadgeText, { color: BrandColors.maroon }]}>
-                  ↻ Sync
-                </Text>
-              </Pressable>
-            )}
-
-            <Pressable
-              onPress={() => pushOverlay({ type: 'messages' })}
-              hitSlop={8}
-              accessibilityLabel="Messages"
-              style={({ pressed }) => [
-                styles.messagesButton,
-                {
-                  borderColor: palette.border,
-                  backgroundColor: pressed ? palette.backgroundElement : palette.surface,
-                },
-              ]}>
-              <View style={[styles.messagesIcon, { borderColor: BrandColors.maroon }]} />
-              {unreadMessages > 0 && (
-                <View style={styles.navBadge}>
-                  <Text style={styles.navBadgeText}>
-                    {unreadMessages > 9 ? '9+' : unreadMessages}
-                  </Text>
+                <View style={styles.bellIconWrap}>
+                  <View style={[styles.bellBody, { borderColor: BrandColors.maroon }]} />
+                  <View style={[styles.bellBase, { backgroundColor: BrandColors.maroon }]} />
+                  <View style={[styles.bellClapper, { backgroundColor: BrandColors.maroon }]} />
                 </View>
-              )}
-            </Pressable>
+                {unreadNotifications > 0 && (
+                  <View style={styles.navBadge}>
+                    <Text style={styles.navBadgeText}>
+                      {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={() => pushOverlay({ type: 'messages' })}
+                hitSlop={8}
+                accessibilityLabel="Messages"
+                style={({ pressed }) => [
+                  styles.messagesButton,
+                  {
+                    borderColor: palette.border,
+                    backgroundColor: pressed ? palette.backgroundElement : palette.surface,
+                  },
+                ]}>
+                <View style={[styles.messagesIcon, { borderColor: BrandColors.maroon }]} />
+                {unreadMessages > 0 && (
+                  <View style={styles.navBadge}>
+                    <Text style={styles.navBadgeText}>
+                      {unreadMessages > 9 ? '9+' : unreadMessages}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+            </View>
           </View>
         </View>
 
@@ -431,26 +605,11 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
         <View style={styles.mainContent}>
           <View style={[styles.tabPane, activeTab !== 'wall' && styles.hiddenTab]}>
             <ScrollView
-              contentContainerStyle={styles.scrollContent}
+              contentContainerStyle={[
+                styles.scrollContent,
+                { paddingHorizontal: horizontalPadding },
+              ]}
               showsVerticalScrollIndicator={false}>
-              {/* Status Callout Banner */}
-              <View
-                style={[
-                  styles.statusBanner,
-                  {
-                    backgroundColor: isDark ? '#241318' : '#FDF8F9',
-                    borderColor: isDark ? '#542132' : '#E8C5CF',
-                  },
-                ]}>
-                <Text style={[styles.statusBannerText, { color: BrandColors.maroon }]}>
-                  {loadingRoutes
-                    ? 'Loading active climbs on the Venture Out wall...'
-                    : adminFeedback ??
-                      `Venture Out Wall · ${routes.length} active ${
-                        routes.length === 1 ? 'climb' : 'climbs'
-                      } mapped across Left Slab, Overhang & Right Slab`}
-                </Text>
-              </View>
 
               {/* 3D Bouldering Wall Container + Colored Climb Circles at Bottom */}
               <View
@@ -459,6 +618,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                   {
                     backgroundColor: isDark ? '#181414' : '#F6F5F3',
                     borderColor: palette.text,
+                    padding: isCompact ? 10 : 14,
                   },
                 ]}>
                 {loadingRoutes && routes.length === 0 ? (
@@ -591,8 +751,10 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                             { backgroundColor: resolveHoldColor(selectedRoute.color) },
                           ]}
                         />
-                        <View>
-                          <Text style={[styles.selectedClimbName, { color: palette.text }]}>
+                        <View style={styles.selectedClimbTextCol}>
+                          <Text
+                            style={[styles.selectedClimbName, { color: palette.text }]}
+                            numberOfLines={1}>
                             {difficultyToVGrade(selectedRoute.difficulty)}{' '}
                             {capitalize(selectedRoute.color)} 
                           </Text>
@@ -600,7 +762,8 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                             style={[
                               styles.selectedClimbMeta,
                               { color: palette.textSecondary },
-                            ]}>
+                            ]}
+                            numberOfLines={1}>
                             {selectedRoute.wall_section ??
                               getWallSurfacePoint(
                                 selectedRoute.wall_x ?? 0.5,
@@ -897,7 +1060,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
               <ProfileTab
                 user={user}
                 refreshKey={profileRefreshKey}
-                onLogout={onLogout}
+                onLogout={handleLogoutWithCleanup}
                 onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
               />
             </View>
@@ -907,128 +1070,155 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
         {/* Bottom Navigation Bar: Wall, Feed, AI Coach, Profile */}
         <View
           style={[
-            styles.bottomNavBar,
+            styles.bottomNavOuter,
             {
               backgroundColor: palette.surface,
               borderTopColor: palette.border,
             },
           ]}>
-          <Pressable onPress={() => switchTab('wall')} style={styles.navTabItem}>
-            <View
-              style={[
-                styles.navIconSquare,
-                {
-                  borderColor:
-                    activeTab === 'wall' ? BrandColors.maroon : palette.textSecondary,
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.navTabLabel,
-                {
-                  color: activeTab === 'wall' ? BrandColors.maroon : palette.textSecondary,
-                  fontWeight: activeTab === 'wall' ? '700' : '500',
-                },
-              ]}>
-              Wall
-            </Text>
-          </Pressable>
-
-          <Pressable onPress={() => switchTab('feed')} style={styles.navTabItem}>
-            <View
-              style={[
-                styles.navIconSquare,
-                {
-                  borderColor:
-                    activeTab === 'feed' ? BrandColors.maroon : palette.textSecondary,
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.navTabLabel,
-                {
-                  color: activeTab === 'feed' ? BrandColors.maroon : palette.textSecondary,
-                  fontWeight: activeTab === 'feed' ? '700' : '500',
-                },
-              ]}>
-              Feed
-            </Text>
-          </Pressable>
-
-          <Pressable onPress={() => switchTab('post')} style={styles.navTabItem}>
-            <View
-              style={[
-                styles.navIconSquare,
-                styles.navIconPlus,
-                {
-                  borderColor: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
-                },
-              ]}>
-              <Text
+          <View
+            style={[
+              styles.bottomNavBar,
+              isCompact && { paddingHorizontal: 4 },
+            ]}>
+            <Pressable onPress={() => switchTab('wall')} style={styles.navTabItem}>
+              <View
                 style={[
-                  styles.navIconPlusText,
-                  { color: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary },
+                  styles.navIconSquare,
+                  {
+                    borderColor:
+                      activeTab === 'wall' ? BrandColors.maroon : palette.textSecondary,
+                  },
+                ]}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.navTabLabel,
+                  isCompact && styles.navTabLabelCompact,
+                  {
+                    color: activeTab === 'wall' ? BrandColors.maroon : palette.textSecondary,
+                    fontWeight: activeTab === 'wall' ? '700' : '500',
+                  },
                 ]}>
-                +
+                Wall
               </Text>
-            </View>
-            <Text
-              style={[
-                styles.navTabLabel,
-                {
-                  color: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
-                  fontWeight: activeTab === 'post' ? '700' : '500',
-                },
-              ]}>
-              Post
-            </Text>
-          </Pressable>
+            </Pressable>
 
-          <Pressable onPress={() => switchTab('ai_coach')} style={styles.navTabItem}>
-            <View
-              style={[
-                styles.navIconCircle,
-                {
-                  borderColor:
-                    activeTab === 'ai_coach' ? BrandColors.maroon : palette.textSecondary,
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.navTabLabel,
-                {
-                  color: activeTab === 'ai_coach' ? BrandColors.maroon : palette.textSecondary,
-                  fontWeight: activeTab === 'ai_coach' ? '700' : '500',
-                },
-              ]}>
-              AI Coach
-            </Text>
-          </Pressable>
+            <Pressable onPress={() => switchTab('feed')} style={styles.navTabItem}>
+              <View
+                style={[
+                  styles.navIconSquare,
+                  {
+                    borderColor:
+                      activeTab === 'feed' ? BrandColors.maroon : palette.textSecondary,
+                  },
+                ]}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.navTabLabel,
+                  isCompact && styles.navTabLabelCompact,
+                  {
+                    color: activeTab === 'feed' ? BrandColors.maroon : palette.textSecondary,
+                    fontWeight: activeTab === 'feed' ? '700' : '500',
+                  },
+                ]}>
+                Feed
+              </Text>
+            </Pressable>
 
-          <Pressable onPress={() => switchTab('profile')} style={styles.navTabItem}>
-            <View
-              style={[
-                styles.navIconSquare,
-                {
-                  borderColor:
-                    activeTab === 'profile' ? BrandColors.maroon : palette.textSecondary,
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.navTabLabel,
-                {
-                  color: activeTab === 'profile' ? BrandColors.maroon : palette.textSecondary,
-                  fontWeight: activeTab === 'profile' ? '700' : '500',
-                },
-              ]}>
-              Profile
-            </Text>
-          </Pressable>
+            <Pressable onPress={() => switchTab('post')} style={styles.navTabItem}>
+              <View
+                style={[
+                  styles.navIconSquare,
+                  styles.navIconPlus,
+                  {
+                    borderColor: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
+                  },
+                ]}>
+                <View
+                  style={[
+                    styles.navIconPlusH,
+                    {
+                      backgroundColor:
+                        activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
+                    },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.navIconPlusV,
+                    {
+                      backgroundColor:
+                        activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
+                    },
+                  ]}
+                />
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.navTabLabel,
+                  isCompact && styles.navTabLabelCompact,
+                  {
+                    color: activeTab === 'post' ? BrandColors.maroon : palette.textSecondary,
+                    fontWeight: activeTab === 'post' ? '700' : '500',
+                  },
+                ]}>
+                Post
+              </Text>
+            </Pressable>
+
+            <Pressable onPress={() => switchTab('ai_coach')} style={styles.navTabItem}>
+              <View
+                style={[
+                  styles.navIconCircle,
+                  {
+                    borderColor:
+                      activeTab === 'ai_coach' ? BrandColors.maroon : palette.textSecondary,
+                  },
+                ]}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.navTabLabel,
+                  isCompact && styles.navTabLabelCompact,
+                  {
+                    color: activeTab === 'ai_coach' ? BrandColors.maroon : palette.textSecondary,
+                    fontWeight: activeTab === 'ai_coach' ? '700' : '500',
+                  },
+                ]}>
+                AI Coach
+              </Text>
+            </Pressable>
+
+            <Pressable onPress={() => switchTab('profile')} style={styles.navTabItem}>
+              <View
+                style={[
+                  styles.navIconSquare,
+                  {
+                    borderColor:
+                      activeTab === 'profile' ? BrandColors.maroon : palette.textSecondary,
+                  },
+                ]}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.navTabLabel,
+                  isCompact && styles.navTabLabelCompact,
+                  {
+                    color: activeTab === 'profile' ? BrandColors.maroon : palette.textSecondary,
+                    fontWeight: activeTab === 'profile' ? '700' : '500',
+                  },
+                ]}>
+                Profile
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </SafeAreaView>
 
@@ -1053,6 +1243,7 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                 onBack={() => {
                   popOverlay();
                   refreshMessagesBox(messageBox).catch(() => {});
+                  refreshNotifications().catch(() => {});
                 }}
                 onOpenUser={(userId) => pushOverlay({ type: 'user', userId })}
               />
@@ -1086,6 +1277,54 @@ export function DashboardView({ user, onLogout }: DashboardViewProps) {
                 />
               </View>
             )}
+            {currentOverlay.type === 'notifications' && (
+              <View style={styles.overlayFill}>
+                <BackHeader onBack={popOverlay}>
+                  <Text style={[styles.overlayTitle, { color: palette.text }]}>Notifications</Text>
+                </BackHeader>
+                <NotificationsView
+                  notifications={notifications}
+                  unreadCount={unreadNotifications}
+                  onRefresh={refreshNotifications}
+                  onMarkAllRead={handleMarkAllNotificationsRead}
+                  onSelectNotification={handleSelectNotification}
+                />
+              </View>
+            )}
+          </SafeAreaView>
+        </View>
+      )}
+
+      {/* Live real-time in-app notification toast */}
+      {activeToast && (
+        <View style={styles.toastAnchor} pointerEvents="box-none">
+          <SafeAreaView edges={['top']} style={styles.toastSafeWrap} pointerEvents="box-none">
+            <Pressable
+              onPress={() => handleSelectNotification(activeToast)}
+              style={[
+                styles.toastCard,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: BrandColors.orange,
+                },
+              ]}>
+              <View style={styles.toastAccent} />
+              <View style={styles.toastTextCol}>
+                <Text style={[styles.toastTitle, { color: palette.text }]} numberOfLines={1}>
+                  {activeToast.title}
+                </Text>
+                {activeToast.body ? (
+                  <Text
+                    style={[styles.toastBody, { color: palette.textSecondary }]}
+                    numberOfLines={1}>
+                    {activeToast.body}
+                  </Text>
+                ) : null}
+              </View>
+              <Pressable onPress={dismissToast} hitSlop={10} style={styles.toastDismissBtn}>
+                <Text style={[styles.toastDismissText, { color: palette.textSecondary }]}>✕</Text>
+              </Pressable>
+            </Pressable>
           </SafeAreaView>
         </View>
       )}
@@ -1106,16 +1345,25 @@ const styles = StyleSheet.create({
   hiddenTab: {
     display: 'none',
   },
+  headerOuter: {
+    borderBottomWidth: 1,
+    width: '100%',
+  },
   headerContainer: {
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 14,
-    borderBottomWidth: 1,
+    maxWidth: 540,
+    width: '100%',
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
+    gap: 10,
   },
   headerTextGroup: {
+    flex: 1,
+    minWidth: 0,
     gap: 2,
     alignItems: 'flex-start',
   },
@@ -1125,13 +1373,14 @@ const styles = StyleSheet.create({
     letterSpacing: 1.6,
   },
   wallTitle: {
-    fontSize: 26,
+    fontSize: 25,
     fontWeight: '800',
     letterSpacing: -0.5,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 8,
     paddingTop: 4,
   },
@@ -1153,6 +1402,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
   },
+  refreshBadgeCompact: {
+    paddingHorizontal: 9,
+  },
   refreshBadgeText: {
     fontSize: 12,
     fontWeight: '700',
@@ -1168,16 +1420,6 @@ const styles = StyleSheet.create({
     maxWidth: 540,
     width: '100%',
     alignSelf: 'center',
-  },
-  statusBanner: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-  },
-  statusBannerText: {
-    fontSize: 13,
-    fontWeight: '700',
   },
   wallOuterBox: {
     borderWidth: 2,
@@ -1264,6 +1506,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     flex: 1,
+    minWidth: 0,
+  },
+  selectedClimbTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   selectedClimbSwatch: {
     width: 22,
@@ -1514,11 +1761,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  bottomNavOuter: {
+    borderTopWidth: 1,
+    width: '100%',
+  },
   bottomNavBar: {
     flexDirection: 'row',
-    borderTopWidth: 1,
+    maxWidth: 540,
+    width: '100%',
+    alignSelf: 'center',
     paddingTop: 10,
-    paddingBottom: 14,
+    paddingBottom: 10,
     paddingHorizontal: 12,
     justifyContent: 'space-around',
     alignItems: 'center',
@@ -1544,11 +1797,19 @@ const styles = StyleSheet.create({
   navIconPlus: {
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
   },
-  navIconPlusText: {
-    fontSize: 17,
-    fontWeight: '800',
-    lineHeight: 19,
+  navIconPlusH: {
+    position: 'absolute',
+    width: 10,
+    height: 2,
+    borderRadius: 1,
+  },
+  navIconPlusV: {
+    position: 'absolute',
+    width: 2,
+    height: 10,
+    borderRadius: 1,
   },
   messagesButton: {
     width: 36,
@@ -1558,12 +1819,91 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  bellIconWrap: {
+    width: 16,
+    height: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBody: {
+    width: 11,
+    height: 10,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    borderWidth: 2,
+    borderBottomWidth: 0,
+  },
+  bellBase: {
+    width: 15,
+    height: 2,
+    borderRadius: 1,
+  },
+  bellClapper: {
+    width: 4,
+    height: 2.5,
+    borderBottomLeftRadius: 2,
+    borderBottomRightRadius: 2,
+    marginTop: 1,
+  },
   messagesIcon: {
     width: 16,
     height: 14,
     borderRadius: 7,
     borderBottomLeftRadius: 2,
     borderWidth: 2,
+  },
+  toastAnchor: {
+    position: 'absolute',
+    top: 8,
+    left: 14,
+    right: 14,
+    zIndex: 50,
+    alignItems: 'center',
+  },
+  toastSafeWrap: {
+    width: '100%',
+    maxWidth: 500,
+  },
+  toastCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  toastAccent: {
+    width: 4,
+    alignSelf: 'stretch',
+    borderRadius: 2,
+    backgroundColor: BrandColors.orange,
+  },
+  toastTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  toastTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  toastBody: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  toastDismissBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+  },
+  toastDismissText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   overlayFill: {
     flex: 1,
@@ -1591,5 +1931,8 @@ const styles = StyleSheet.create({
   },
   navTabLabel: {
     fontSize: 12,
+  },
+  navTabLabelCompact: {
+    fontSize: 11,
   },
 });

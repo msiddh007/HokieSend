@@ -153,3 +153,40 @@ export interface CreatePostPayload {
   caption?: string;
   visibility: PostVisibility;
 }
+
+export type NotificationType =
+  | 'message'
+  | 'follow'
+  | 'follow_request'
+  | 'follow_accepted'
+  | 'comment';
+
+export interface NotificationItem {
+  notification_id: number;
+  type: NotificationType;
+  title: string;
+  body: string | null;
+  conversation_id: number | null;
+  post_id: number | null;
+  is_read: boolean;
+  created_at: string;
+  actor: UserSummary;
+}
+
+export interface NotificationListResponse {
+  notifications: NotificationItem[];
+  unread_count: number;
+}
+
+export type RealtimeEvent =
+  | { type: 'connected'; user_id: string }
+  | { type: 'pong' }
+  | {
+      type: 'message.new';
+      conversation_id: number;
+      message: DirectMessage;
+      sender: UserSummary;
+      is_request: boolean;
+    }
+  | { type: 'conversation.updated'; conversation_id: number }
+  | { type: 'notification.new'; notification: NotificationItem };

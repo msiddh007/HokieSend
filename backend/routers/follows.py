@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from backend.database import get_db
+from backend.routers.notifications import create_and_push_notification
 from backend.utils.security import get_current_user
 from backend.utils.social import get_follow_status, get_user_or_404, can_view_profile
 
@@ -46,6 +47,16 @@ def accept_follow_request(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Follow request not found.")
 
     db.commit()
+    create_and_push_notification(
+        db,
+        recipient_id=str(follower_id),
+        actor_id=str(current_user["user_id"]),
+        actor_name=current_user["name"],
+        actor_is_private=bool(current_user.get("is_private", False)),
+        notif_type="follow_accepted",
+        title=f"{current_user['name']} accepted your follow request",
+        body="You can now view their sends and posts.",
+    )
     return {"message": "Follow request accepted."}
 
 # Decline a pending follow request from follower_id
@@ -77,20 +88,41 @@ def follow_user(
 
     try:
         # ON CONFLICT keeps an existing follow/request untouched so repeated taps are harmless
-        db.execute(
+        inserted = db.execute(
             text("""
                 INSERT INTO follows (follower_id, followee_id, status)
                 VALUES (:me, :target, :status)
                 ON CONFLICT (follower_id, followee_id) DO NOTHING
+                RETURNING follower_id
             """),
             {"me": me, "target": str(user_id), "status": new_status}
-        )
+        ).fetchone()
         db.commit()
     except Exception as e:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Database error: {str(e)}"
+        )
+
+    if inserted is not None:
+        create_and_push_notification(
+            db,
+            recipient_id=str(user_id),
+            actor_id=str(me),
+            actor_name=current_user["name"],
+            actor_is_private=bool(current_user.get("is_private", False)),
+            notif_type="follow_request" if new_status == "pending" else "follow",
+            title=(
+                f"{current_user['name']} requested to follow you"
+                if new_status == "pending"
+                else f"{current_user['name']} started following you"
+            ),
+            body=(
+                "Tap to review your follow requests."
+                if new_status == "pending"
+                else "Tap to view their climber profile."
+            ),
         )
 
     follow_status = get_follow_status(db, me, user_id)

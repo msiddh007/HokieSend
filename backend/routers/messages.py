@@ -3,6 +3,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from backend.database import get_db
+from backend.routers.notifications import create_and_push_notification
+from backend.utils.realtime import realtime_manager
 from backend.utils.schemas import ConversationCreate, MessageCreate
 from backend.utils.security import get_current_user
 from backend.utils.social import get_follow_status, get_user_or_404
@@ -196,6 +198,16 @@ def get_conversation_messages(
         """),
         {"id": conversation_id, "me": str(me)}
     )
+    db.execute(
+        text("""
+            UPDATE notifications SET is_read = TRUE
+            WHERE recipient_id = :me
+              AND type = 'message'
+              AND conversation_id = :id
+              AND is_read = FALSE
+        """),
+        {"id": conversation_id, "me": str(me)}
+    )
     db.commit()
 
     return {
@@ -241,7 +253,71 @@ def send_message(
             detail=f"Database error: {str(e)}"
         )
 
-    return {"message": dict(message._mapping)}
+    msg_dict = dict(message._mapping)
+    recipient_id = str(conversation["other_user"]["user_id"])
+
+    ws_event = {
+        "type": "message.new",
+        "conversation_id": conversation_id,
+        "message": msg_dict,
+        "sender": {
+            "user_id": str(me),
+            "name": current_user["name"],
+            "is_private": bool(current_user.get("is_private", False)),
+        },
+        "is_request": bool(conversation["awaiting_acceptance"]),
+    }
+    realtime_manager.emit_to_user(recipient_id, ws_event)
+    realtime_manager.emit_to_user(str(me), ws_event)
+
+    preview = payload.body.strip()
+    if len(preview) > 120:
+        preview = preview[:117] + "..."
+    create_and_push_notification(
+        db,
+        recipient_id=recipient_id,
+        actor_id=str(me),
+        actor_name=current_user["name"],
+        actor_is_private=bool(current_user.get("is_private", False)),
+        notif_type="message",
+        title=(
+            f"{current_user['name']} sent you a message request"
+            if conversation["awaiting_acceptance"]
+            else f"New message from {current_user['name']}"
+        ),
+        body=preview,
+        conversation_id=conversation_id,
+    )
+
+    return {"message": msg_dict}
+
+# Marks incoming messages (and message notifications) in this conversation as read
+@router.post("/conversations/{conversation_id}/read")
+def mark_conversation_read(
+    conversation_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)):
+    me = str(current_user["user_id"])
+    _get_conversation(db, conversation_id, me)
+    db.execute(
+        text("""
+            UPDATE messages SET read_at = now()
+            WHERE conversation_id = :id AND sender_id <> :me AND read_at IS NULL
+        """),
+        {"id": conversation_id, "me": me},
+    )
+    db.execute(
+        text("""
+            UPDATE notifications SET is_read = TRUE
+            WHERE recipient_id = :me
+              AND type = 'message'
+              AND conversation_id = :id
+              AND is_read = FALSE
+        """),
+        {"id": conversation_id, "me": me},
+    )
+    db.commit()
+    return {"message": "Conversation marked as read."}
 
 # Accepts a message request so the thread moves to the inbox
 @router.post("/conversations/{conversation_id}/accept")
@@ -258,6 +334,11 @@ def accept_message_request(
         {"id": conversation_id}
     )
     db.commit()
+    other_id = str(conversation["other_user"]["user_id"])
+    realtime_manager.emit_to_user(
+        other_id,
+        {"type": "conversation.updated", "conversation_id": conversation_id},
+    )
     return {"message": "Message request accepted."}
 
 # Declines a message request, deleting the thread

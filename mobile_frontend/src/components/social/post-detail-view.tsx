@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 9,
     paddingBottom: 9,
-    fontSize: 15,
+    fontSize: 16,
   },
   sendButton: {
     height: 40,
