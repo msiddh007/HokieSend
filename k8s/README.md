@@ -40,7 +40,22 @@ Your `.yaml` files are like `docker-compose.yml` for Kubernetes—they don't sto
 make k8s-deploy
 ```
 
-*(Or if you are using the Rancher web UI at `https://cloud.cs.vt.edu` instead of `kubectl`: go to **Storage $\rightarrow$ Secrets $\rightarrow$ Create $\rightarrow$ Opaque**, name it `hokiesend-secrets`, and add `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SECRET_KEY`, and `GEMINI_API_KEY` from your `.env` file, then import `k8s/postgres.yaml` and `k8s/hokiesend-app.yaml`).*
+*(Or if you are using the Rancher web UI at `https://cloud.cs.vt.edu` instead of `kubectl`: go to **Storage $\rightarrow$ Secrets $\rightarrow$ Create $\rightarrow$ Opaque**, name it `hokiesend-secrets`, and add `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SECRET_KEY`, `GEMINI_API_KEY`, and the video upload keys `B2_ENDPOINT`, `B2_BUCKET`, `B2_KEY_ID`, `B2_APP_KEY` (plus `B2_REGION` if your endpoint isn't `https://s3.<region>.backblazeb2.com`) from your `.env` file, then import `k8s/postgres.yaml` and `k8s/hokiesend-app.yaml`).*
+
+### Step 3: Video Uploads (Backblaze B2)
+Videos go straight from the app to a private B2 bucket using short-lived signed URLs, so they never pass through the cluster (no ingress upload-size limit applies).
+
+1. **Pick the bucket.** By default production uses whatever `B2_BUCKET` is in your `.env` (the dev bucket). To give production its own bucket, create one in the B2 dashboard (private), create an application key limited to it, copy `.env` to `.env.prod` (gitignored), set the `B2_*` values there, and deploy with:
+   ```bash
+   make k8s-deploy K8S_ENV_FILE=.env.prod
+   ```
+2. **Allow browser uploads (once per bucket).** Browsers block the web app's upload unless the bucket's CORS rules list the site. With the backend container running and the bucket's settings in `.env`:
+   ```bash
+   make b2-cors
+   ```
+   This allows `https://hokiesend.discovery.cs.vt.edu` and `http://localhost:8081`. Set `B2_CORS_ORIGINS` to change the list. The key needs the `writeBuckets` capability; otherwise add the same rules in the B2 dashboard (bucket → CORS Rules). The phone apps don't need CORS.
+
+Without the `B2_*` keys the app still runs; only video uploads return 503.
 
 ### Step 4: How to Deploy Future Code Updates
 Whenever you or your teammates update the frontend or backend:

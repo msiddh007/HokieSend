@@ -2,6 +2,7 @@ import asyncio
 import json
 from typing import Any, Dict, Set
 from fastapi import WebSocket
+from fastapi.encoders import jsonable_encoder
 
 
 class ConnectionManager:
@@ -41,7 +42,8 @@ class ConnectionManager:
         if not sockets:
             return
 
-        payload = json.dumps(event, default=str)
+        # jsonable_encoder gives ISO-8601 datetimes and string UUIDs, matching the REST responses
+        payload = json.dumps(jsonable_encoder(event))
         dead: list[WebSocket] = []
         for ws in sockets:
             try:

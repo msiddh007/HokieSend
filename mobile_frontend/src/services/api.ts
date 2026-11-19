@@ -20,6 +20,8 @@ import type {
   User,
   UserProfile,
   UserSummary,
+  VideoContentType,
+  VideoUploadTicket,
 } from '@/types';
 
 /**
@@ -575,6 +577,22 @@ export const api = {
 
     async create(payload: CreatePostPayload): Promise<{ message: string; post: Post }> {
       return request<{ message: string; post: Post }>('/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    },
+
+    /**
+     * Step 1 of posting a video: get a signed URL to upload the file to (see uploadVideo in
+     * services/video-upload), then pass the returned video_key to create().
+     */
+    async videoUploadUrl(payload: {
+      content_type: VideoContentType;
+      size_bytes: number;
+      duration_seconds: number;
+    }): Promise<VideoUploadTicket> {
+      return request<VideoUploadTicket>('/posts/video-upload-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

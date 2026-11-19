@@ -1,13 +1,18 @@
+import logging
 from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.routers.notifications import create_and_push_notification
-from backend.utils.schemas import CommentCreate, PostCreate
+from backend.utils import storage
+from backend.utils.schemas import CommentCreate, PostCreate, VideoUploadRequest
 from backend.utils.security import get_current_user
 
 router = APIRouter(prefix="/posts", tags=["Posts"])
+logger = logging.getLogger(__name__)
 
 # SQL condition: is the post (p) by author (u) visible to :me?
 #  - your own posts
@@ -58,6 +63,7 @@ POST_SELECT_SQL = """
         p.caption,
         p.visibility,
         p.created_at,
+        p.video_key,
         u.user_id AS author_id,
         u.name AS author_name,
         u.is_private AS author_is_private,
@@ -79,6 +85,8 @@ def _format_post(row, me) -> dict:
         "visibility": data["visibility"],
         "created_at": data["created_at"],
         "comment_count": data["comment_count"],
+        # signed link, only built for posts this user may see; expires after storage.PLAYBACK_URL_SECONDS
+        "video_url": storage.create_playback_url(data["video_key"]),
         "is_mine": str(data["author_id"]) == str(me),
         "author": {
             "user_id": data["author_id"],
@@ -138,7 +146,78 @@ def get_feed(
 
     return {"posts": [_format_post(row, me) for row in result]}
 
-# Create a post about a climb
+def _require_storage():
+    if not storage.is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Video uploads aren't set up on this server.",
+        )
+
+def _storage_unavailable() -> HTTPException:
+    logger.exception("Video storage request failed")
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Video storage is unavailable right now. Try again later.",
+    )
+
+# Step 1 of posting a video: get a signed URL, then PUT the file there with the same Content-Type.
+# Step 2: create the post with the returned video_key.
+@router.post("/video-upload-url", status_code=status.HTTP_201_CREATED)
+def create_video_upload_url(
+    payload: VideoUploadRequest,
+    current_user: dict = Depends(get_current_user)):
+    _require_storage()
+    key = storage.new_video_key(current_user["user_id"], payload.content_type)
+    try:
+        upload_url = storage.create_upload_url(key, payload.content_type)
+    except (storage.StorageNotConfigured, BotoCoreError, ClientError):
+        raise _storage_unavailable()
+    return {
+        "video_key": key,
+        "upload_url": upload_url,
+        "expires_in": storage.UPLOAD_URL_SECONDS,
+        "max_bytes": storage.MAX_VIDEO_BYTES,
+    }
+
+# Checks an uploaded video before a post points at it
+def _check_uploaded_video(db: Session, key: str, me) -> None:
+    _require_storage()
+    if not storage.is_own_video_key(key, me):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="That video upload isn't yours.")
+
+    in_use = db.execute(text("SELECT 1 FROM posts WHERE video_key = :key"), {"key": key}).fetchone()
+    if in_use is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="That video is already on a post.")
+
+    try:
+        info = storage.get_video_info(key)
+    except (storage.StorageNotConfigured, BotoCoreError, ClientError):
+        raise _storage_unavailable()
+    if info is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The video hasn't finished uploading.")
+    if info["size"] > storage.MAX_VIDEO_BYTES or info["content_type"] not in storage.VIDEO_TYPES:
+        storage.delete_video(key)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Videos must be MP4 or MOV files under 100 MB.",
+        )
+
+    # the app reports the length when it asks to upload, but only the file itself can be trusted
+    try:
+        duration = storage.get_video_duration(key, info["size"])
+    except (storage.StorageNotConfigured, BotoCoreError, ClientError):
+        raise _storage_unavailable()
+    if duration is None:
+        storage.delete_video(key)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Couldn't read that video file.")
+    if duration > storage.MAX_VIDEO_SECONDS + storage.DURATION_TOLERANCE_SECONDS:
+        storage.delete_video(key)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Videos can be at most {storage.MAX_VIDEO_SECONDS} seconds long.",
+        )
+
+# Create a post about a climb, optionally with a video uploaded through /posts/video-upload-url
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_post(
     payload: PostCreate,
@@ -152,11 +231,14 @@ def create_post(
     if route is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That climb doesn't exist.")
 
+    if payload.video_key:
+        _check_uploaded_video(db, payload.video_key, me)
+
     try:
         new_id = db.execute(
             text("""
-                INSERT INTO posts (user_id, route_id, caption, visibility)
-                VALUES (:me, :route_id, :caption, :visibility)
+                INSERT INTO posts (user_id, route_id, caption, visibility, video_key)
+                VALUES (:me, :route_id, :caption, :visibility, :video_key)
                 RETURNING post_id
             """),
             {
@@ -164,9 +246,19 @@ def create_post(
                 "route_id": payload.route_id,
                 "caption": payload.caption or None,
                 "visibility": payload.visibility,
+                "video_key": payload.video_key or None,
             }
         ).scalar_one()
         db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        # a concurrent request attached this video between the check and the insert
+        if payload.video_key and "posts_video_key_key" in str(e.orig):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="That video is already on a post.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Database error: {str(e)}"
+        )
     except Exception as e:
         db.rollback()
         raise HTTPException(
@@ -183,7 +275,7 @@ def get_post(
     current_user: dict = Depends(get_current_user)):
     return {"post": _get_visible_post(db, post_id, current_user["user_id"])}
 
-# Delete your own post (its comments go with it)
+# Delete your own post (its comments and video go with it)
 @router.delete("/{post_id}")
 def delete_post(
     post_id: int,
@@ -193,8 +285,11 @@ def delete_post(
     if not post["is_mine"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only delete your own posts.")
 
-    db.execute(text("DELETE FROM posts WHERE post_id = :id"), {"id": post_id})
+    video_key = db.execute(
+        text("DELETE FROM posts WHERE post_id = :id RETURNING video_key"), {"id": post_id}
+    ).scalar_one_or_none()
     db.commit()
+    storage.delete_video(video_key)
     return {"message": "Post deleted."}
 
 # Comments on a post, oldest first. Anyone who can see the post can read them.

@@ -129,6 +129,8 @@ export interface Post {
   visibility: PostVisibility;
   created_at: string;
   comment_count: number;
+  /** Signed link to the post's video, valid for an hour. null when the post has no video. */
+  video_url: string | null;
   is_mine: boolean;
   author: { user_id: string; name: string; is_private: boolean };
   route: {
@@ -152,6 +154,18 @@ export interface CreatePostPayload {
   route_id: number;
   caption?: string;
   visibility: PostVisibility;
+  /** From api.posts.videoUploadUrl, after the file has been uploaded. */
+  video_key?: string;
+}
+
+export type VideoContentType = 'video/mp4' | 'video/quicktime';
+
+export interface VideoUploadTicket {
+  video_key: string;
+  /** Signed URL to PUT the file to, with the same Content-Type. */
+  upload_url: string;
+  expires_in: number;
+  max_bytes: number;
 }
 
 export type NotificationType =

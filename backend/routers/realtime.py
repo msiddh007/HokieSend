@@ -2,6 +2,7 @@ import json
 import jwt
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
 from backend.database import SessionLocal
 from backend.utils.realtime import realtime_manager
 from backend.utils.security import ALGORITHM, SECRET_KEY
@@ -37,8 +38,12 @@ async def websocket_endpoint(
     websocket: WebSocket,
     token: str = Query(default=""),
 ):
-    user_id = _authenticate_ws_token(token)
+    # sync DB lookup runs off the event loop so it can't stall other sockets
+    user_id = await run_in_threadpool(_authenticate_ws_token, token)
     if not user_id:
+        # accept first: closing before the handshake becomes an HTTP 403 and the client
+        # only sees code 1006, so it would never get 4401 and never refresh its token
+        await websocket.accept()
         await websocket.close(code=4401, reason="Invalid or expired access token")
         return
 

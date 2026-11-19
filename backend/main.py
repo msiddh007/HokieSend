@@ -132,11 +132,30 @@ def ensure_notifications_table() -> None:
         print(f"Notifications table auto-init warning: {exc}", flush=True)
 
 
+def ensure_posts_video_column() -> None:
+    """Adds posts.video_key (and its unique index) to databases created before video uploads."""
+    if engine is None:
+        return
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS video_key TEXT;"))
+            # same name as the constraint in schema_dump.sql, which posts.create_post matches on
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS posts_video_key_key "
+                    "ON public.posts (video_key);"
+                )
+            )
+    except Exception as exc:
+        print(f"Posts video_key auto-migration warning: {exc}", flush=True)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     realtime_manager.set_loop(asyncio.get_running_loop())
     ensure_database_initialized()
     ensure_notifications_table()
+    ensure_posts_video_column()
     yield
 
 
@@ -182,7 +201,7 @@ if FRONTEND_DIST_DIR.is_dir():
     def serve_pwa(full_path: str):
         if full_path:
             candidate = (FRONTEND_DIST_DIR / full_path).resolve()
-            if candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST_DIR)):
+            if candidate.is_file() and candidate.is_relative_to(FRONTEND_DIST_DIR.resolve()):
                 if full_path == "sw.js":
                     return FileResponse(
                         str(candidate),

@@ -246,7 +246,9 @@ CREATE TABLE public.posts (
     caption text,
     visibility text DEFAULT 'public'::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    video_key text,
     CONSTRAINT posts_caption_check CHECK (((caption IS NULL) OR (char_length(caption) <= 1000))),
+    CONSTRAINT posts_video_key_key UNIQUE (video_key),
     CONSTRAINT posts_visibility_check CHECK ((visibility = ANY (ARRAY['public'::text, 'friends'::text])))
 );
 

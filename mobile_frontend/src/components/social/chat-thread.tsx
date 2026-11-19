@@ -81,9 +81,12 @@ export function ChatThread({ conversationId, currentUser, onBack, onOpenUser }: 
     setMessages((prev) => {
       const seen = new Set(prev.map((m) => m.message_id));
       const fresh = incoming.filter((m) => !seen.has(m.message_id));
-      return fresh.length === 0 ? prev : [...prev, ...fresh];
+      if (fresh.length === 0) return prev;
+      // a live message can arrive before the history fetch resolves, so keep the list in id order
+      return [...prev, ...fresh].sort((a, b) => a.message_id - b.message_id);
     });
-    lastIdRef.current = incoming[incoming.length - 1].message_id;
+    const newestIncoming = Math.max(...incoming.map((m) => m.message_id));
+    lastIdRef.current = Math.max(lastIdRef.current ?? newestIncoming, newestIncoming);
   }, []);
 
   useEffect(() => {
@@ -122,9 +125,9 @@ export function ChatThread({ conversationId, currentUser, onBack, onOpenUser }: 
         event.conversation_id === conversationId
       ) {
         void load(lastIdRef.current);
-      } else if (event.type === 'connected' && initialLoaded) {
-        // After a transient network disconnect/reconnect, catch up any missed messages once
-        void load(lastIdRef.current);
+      } else if (event.type === 'connected') {
+        // After a reconnect, catch up missed messages; if the first fetch failed, retry the full history
+        void load(initialLoaded ? lastIdRef.current : undefined);
       }
     });
 
