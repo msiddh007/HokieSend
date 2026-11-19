@@ -32,6 +32,11 @@ frontend-install:
 frontend-dev:
 	cd mobile_frontend && npx expo start
 
+# Let the web app upload videos to the B2 bucket in .env (run once per bucket)
+.PHONY: b2-cors
+b2-cors:
+	docker exec backend python -m backend.scripts.setup_b2_cors
+
 # Save current database (schema + data) from the Docker volume into db/init/schema_dump.sql for Git
 .PHONY: db-save
 db-save:
@@ -53,11 +58,14 @@ IMAGE_REPO ?= container.cs.vt.edu/ryanlee05/hokiesend:latest
 build-prod:
 	docker buildx build --platform linux/amd64 -f docker/Dockerfile.prod -t $(IMAGE_REPO) --push .
 
-# Upload local .env variables into the cloud.cs.vt.edu Kubernetes Secret
+# Upload env variables into the cloud.cs.vt.edu Kubernetes Secret.
+# Defaults to .env; use a separate file for production settings (e.g. its own video bucket):
+#   make k8s-deploy K8S_ENV_FILE=.env.prod
 K8S_NAMESPACE ?= hokiesend
+K8S_ENV_FILE ?= .env
 .PHONY: k8s-secrets
 k8s-secrets:
-	kubectl create secret generic hokiesend-secrets -n $(K8S_NAMESPACE) --from-env-file=.env --dry-run=client -o yaml | kubectl apply -n $(K8S_NAMESPACE) -f -
+	kubectl create secret generic hokiesend-secrets -n $(K8S_NAMESPACE) --from-env-file=$(K8S_ENV_FILE) --dry-run=client -o yaml | kubectl apply -n $(K8S_NAMESPACE) -f -
 
 # Deploy or update ALL manifests on cloud.cs.vt.edu (first-time setup or secret/YAML changes)
 .PHONY: k8s-deploy

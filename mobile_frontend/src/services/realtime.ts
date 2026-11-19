@@ -15,7 +15,10 @@ let reconnectAttempt = 0;
 let lifecycleBound = false;
 
 function buildWsUrl(token: string): string {
-  const wsBase = API_BASE_URL.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+  // In development the API base can be Metro's dev server (:8081), whose proxy in metro.config.js
+  // forwards HTTP calls but not WebSocket upgrades, so connect to the backend on :8000 directly.
+  const base = __DEV__ ? API_BASE_URL.replace(/:8081$/, ':8000') : API_BASE_URL;
+  const wsBase = base.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
   return `${wsBase}/ws?token=${encodeURIComponent(token)}`;
 }
 
@@ -204,12 +207,28 @@ export function showBrowserNotification(title: string, body?: string | null): vo
   if (window.Notification.permission !== 'granted') return;
   // Only pop an OS/browser notification when the tab is backgrounded so we don't double-notify
   if (typeof document !== 'undefined' && document.visibilityState === 'visible') return;
-  try {
-    new window.Notification(title, {
-      body: body ?? undefined,
-      icon: '/icon-192.png',
-    });
-  } catch {
-    // Some mobile Safari contexts disallow direct `new Notification()`
+
+  const show = () => {
+    try {
+      new window.Notification(title, {
+        body: body ?? undefined,
+        icon: '/icon-192.png',
+      });
+    } catch {
+      // Some mobile Safari contexts disallow direct `new Notification()`
+    }
+  };
+
+  // With Web Push enabled the service worker already shows this alert, so don't pop a second one
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    show();
+    return;
   }
+  void navigator.serviceWorker
+    .getRegistration('/')
+    .then((reg) => reg?.pushManager?.getSubscription() ?? null)
+    .then((sub) => {
+      if (!sub) show();
+    })
+    .catch(show);
 }

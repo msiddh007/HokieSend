@@ -52,6 +52,38 @@ spec:
                 secretKeyRef:
                   name: hokiesend-secrets
                   key: GEMINI_API_KEY
+            # Video uploads (Backblaze B2). optional: true lets the app boot without them;
+            # uploads then return 503 until the keys are added to .env and redeployed.
+            - name: B2_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: hokiesend-secrets
+                  key: B2_ENDPOINT
+                  optional: true
+            - name: B2_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: hokiesend-secrets
+                  key: B2_BUCKET
+                  optional: true
+            - name: B2_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: hokiesend-secrets
+                  key: B2_KEY_ID
+                  optional: true
+            - name: B2_APP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: hokiesend-secrets
+                  key: B2_APP_KEY
+                  optional: true
+            - name: B2_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: hokiesend-secrets
+                  key: B2_REGION
+                  optional: true
           readinessProbe:
             httpGet:
               path: /api/health

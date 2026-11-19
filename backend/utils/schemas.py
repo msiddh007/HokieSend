@@ -1,6 +1,7 @@
 from typing import Literal, Optional
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from backend.utils.storage import DURATION_TOLERANCE_SECONDS, MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS
 
 # user class that takes a name, email, and password from the frontend,
 # ensuring it meets the correct format.
@@ -53,6 +54,14 @@ class PostCreate(BaseModel):
     route_id: int
     caption: Optional[str] = Field(default=None, max_length=1000)
     visibility: Literal["public", "friends"] = "public"
+    # key returned by POST /posts/video-upload-url, after the video has been uploaded
+    video_key: Optional[str] = Field(default=None, max_length=200)
+
+# asks for a signed URL to upload a post's video to. Size and length are checked again after upload.
+class VideoUploadRequest(BaseModel):
+    content_type: Literal["video/mp4", "video/quicktime"]
+    size_bytes: int = Field(gt=0, le=MAX_VIDEO_BYTES)
+    duration_seconds: float = Field(gt=0, le=MAX_VIDEO_SECONDS + DURATION_TOLERANCE_SECONDS)
 
 # a comment on a post
 class CommentCreate(BaseModel):

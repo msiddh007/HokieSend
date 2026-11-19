@@ -114,10 +114,13 @@ def create_ai_feedback(
 
     feedback_text = None
     last_error: Exception | None = None
-    client = get_genai_client()
+    client = None
 
     for model_name in GEMINI_FALLBACK_MODELS:
         try:
+            # created inside the try so a missing/invalid API key maps to the 502 below
+            if client is None:
+                client = get_genai_client()
             response = client.models.generate_content(
                 model=model_name,
                 contents=prompt,

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { PostVideo } from '@/components/social/post-video';
 import { Avatar, PrivateTag, formatRelativeTime } from '@/components/social/social-ui';
 import { resolveHoldColor } from '@/constants/holds';
 import { BrandColors, Fonts } from '@/constants/theme';
@@ -96,6 +97,8 @@ export function PostCard({ post, onOpenPost, onOpenUser, onDeleted }: PostCardPr
       {post.caption ? (
         <Text style={[styles.caption, { color: palette.text }]}>{post.caption}</Text>
       ) : null}
+
+      {post.video_url ? <PostVideo uri={post.video_url} /> : null}
 
       <View style={[styles.footerRow, { borderTopColor: palette.border }]}>
         <Pressable onPress={() => onOpenPost(post.post_id)} hitSlop={8}>
