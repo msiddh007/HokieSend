@@ -1,9 +1,62 @@
+# --- Secrets & environment (never commit) ---
 .env
 .env.*
+*.env
 !.env.example
+secrets/
+*secret*.yaml
+*secret*.yml
+*secrets*.json
+credentials*.json
+service-account*.json
+*.pem
+*.key
+*.crt
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+id_rsa*
+id_ed25519*
+vapid*.pem
+.netrc
+.npmrc
+.pypirc
+
+# --- Database dumps & local data (may contain user data) ---
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+backups/
+pgdata/
+
+# --- Python ---
 __pycache__/
-*.pyc
+*.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+
+# --- Node / Expo ---
 node_modules/
 dist/
+web-build/
+.expo/
+.metro-health-check*
+npm-debug.*
+yarn-error.*
+
+# --- Logs & OS / editor clutter ---
+*.log
 .DS_Store
+Thumbs.db
+.idea/
+.claude/settings.local.json
